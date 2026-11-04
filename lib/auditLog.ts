@@ -10,7 +10,7 @@
  */
 
 export type AuditEvent = {
-  action: "export_dxf" | "export_png" | "export_pdf" | "view_map";
+  action: "export_dxf" | "export_png" | "export_pdf" | "view_map" | "search" | "site_opened";
   account: string;
   ip?: string;
   lat?: number;
@@ -18,6 +18,8 @@ export type AuditEvent = {
   gridRef?: string | null;
   jobRef?: string;
   detail?: string;
+  /** The term searched for. Every site a map was taken of began with one. */
+  query?: string;
 };
 
 export function audit(event: AuditEvent): void {

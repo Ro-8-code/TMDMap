@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/apiAuth";
+import { audit, clientIp } from "@/lib/auditLog";
+import { createClient } from "@/lib/supabase/server";
 
 /**
  * Address / postcode search.
@@ -214,6 +216,23 @@ export async function GET(request: NextRequest) {
 
   const q = request.nextUrl.searchParams.get("q")?.trim() ?? "";
   if (q.length < 2) return NextResponse.json({ results: [] });
+
+  // Log the search before the cache check, so a repeated lookup is still
+  // recorded. Every site a map was taken of started with a search, which makes
+  // this the closest thing there is to a record of where someone worked —
+  // including the screen captures the browser can never see.
+  // Partial words from a debounced search box aren't worth recording; four
+  // characters is roughly where a query stops being someone mid-type.
+  if (q.length >= 4) {
+    const supabase = await createClient();
+    const { data: who } = await supabase.auth.getUser();
+    audit({
+      action: "search",
+      account: who.user?.email ?? "unknown",
+      ip: clientIp(request.headers),
+      query: q.slice(0, 120),
+    });
+  }
 
   const key = q.toLowerCase();
   const hit = cache.get(key);

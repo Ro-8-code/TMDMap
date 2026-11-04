@@ -19,7 +19,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const allowed: AuditEvent["action"][] = ["export_png", "export_pdf", "view_map"];
+  const allowed: AuditEvent["action"][] = [
+    "export_png",
+    "export_pdf",
+    "view_map",
+    "site_opened",
+  ];
   if (!body.action || !allowed.includes(body.action as AuditEvent["action"])) {
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   }
@@ -36,6 +41,7 @@ export async function POST(request: NextRequest) {
     lon: typeof body.lon === "number" ? body.lon : undefined,
     gridRef: body.gridRef ?? null,
     jobRef: typeof body.jobRef === "string" ? body.jobRef.slice(0, 60) : undefined,
+    query: typeof body.query === "string" ? body.query.slice(0, 160) : undefined,
   });
 
   return new NextResponse(null, { status: 204 });

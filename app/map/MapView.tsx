@@ -288,6 +288,20 @@ export default function MapView({
 
     map.flyTo({ center: [hit.lon, hit.lat], zoom: hit.zoom, duration: 1400 });
 
+    // The site actually opened, which is a far better record than the
+    // half-typed strings a search box produces.
+    void fetch("/api/audit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "site_opened",
+        lat: hit.lat,
+        lon: hit.lon,
+        gridRef: gridRef(hit.lat, hit.lon, 5),
+        query: [hit.label, hit.sub].filter(Boolean).join(", "),
+      }),
+    }).catch(() => {});
+
     markerRef.current?.remove();
     markerRef.current = new maplibregl.Marker({ color: "#1a7a53" })
       .setLngLat([hit.lon, hit.lat])
