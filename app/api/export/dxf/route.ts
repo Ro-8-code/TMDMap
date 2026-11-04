@@ -3,6 +3,8 @@ import { requireUser, withinRateLimit } from "@/lib/apiAuth";
 import { decodeTile } from "@/lib/mvt";
 import { buildDxf, layerFor, type DxfPolyline } from "@/lib/dxf";
 import { latLonToGrid, gridRef } from "@/lib/osgb";
+import { audit, clientIp } from "@/lib/auditLog";
+import { createClient } from "@/lib/supabase/server";
 
 /**
  * Exports the current view as CAD geometry rather than a picture.
@@ -137,6 +139,18 @@ export async function GET(request: NextRequest) {
   const centreLat = (north + south) / 2;
   const centreLon = (east + west) / 2;
   const ref = gridRef(centreLat, centreLon, 5)?.replace(/\s+/g, "") ?? "site";
+
+  const supabase = await createClient();
+  const { data: who } = await supabase.auth.getUser();
+  audit({
+    action: "export_dxf",
+    account: who.user?.email ?? "unknown",
+    ip: clientIp(request.headers),
+    lat: centreLat,
+    lon: centreLon,
+    gridRef: gridRef(centreLat, centreLon, 5),
+    detail: `${polylines.length} entities`,
+  });
   const name = `TMDMap_${ref}_${new Date().toISOString().slice(0, 10)}.dxf`;
 
   return new NextResponse(dxf, {

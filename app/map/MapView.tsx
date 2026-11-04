@@ -319,6 +319,18 @@ export default function MapView({
       a.click();
       URL.revokeObjectURL(url);
 
+      void fetch("/api/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "export_png",
+          lat: readout.lat,
+          lon: readout.lon,
+          gridRef: gridRef(readout.lat, readout.lon, 5),
+          jobRef: "",
+        }),
+      }).catch(() => {});
+
       setNote(`Saved ${name}`);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Export failed.");
@@ -514,17 +526,20 @@ export default function MapView({
           {capturing ? "Exporting…" : "Export PNG"}
         </button>
 
-        {account && (
-          <button
-            type="button"
-            className={unseenDevices > 0 ? "whoami whoami-alert" : "whoami"}
-            onClick={() => setShowSecurity((v) => !v)}
-            title="Signed in as — click for recent sign-ins"
-          >
-            {account}
-            {unseenDevices > 0 && <span className="whoami-dot">{unseenDevices}</span>}
-          </button>
-        )}
+        {account &&
+          (signIns.length > 0 ? (
+            <button
+              type="button"
+              className={unseenDevices > 0 ? "whoami whoami-alert" : "whoami"}
+              onClick={() => setShowSecurity((v) => !v)}
+              title="Signed in as — click for recent sign-ins"
+            >
+              {account}
+              {unseenDevices > 0 && <span className="whoami-dot">{unseenDevices}</span>}
+            </button>
+          ) : (
+            <span className="whoami">{account}</span>
+          ))}
 
         <form action="/auth/signout" method="post">
           <button className="linkbtn" type="submit">
