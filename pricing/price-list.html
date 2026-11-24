@@ -1,0 +1,453 @@
+<title>TMDMap Price List</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  /* Layout: a rate card. Masthead, the per-map ladder as the spine of the
+     page, then the arithmetic against buying per site. Figures in mono
+     throughout, the way they read in a drawing's title block. */
+  :root {
+    --paper: #ffffff;
+    --surface: #f6f7f6;
+    --ink: #16211c;
+    --muted: #5d6b64;
+    --line: #d9e0db;
+    --accent: #1f7a52;
+    --accent-soft: #e6f2eb;
+    --elsewhere: #b3600f;
+    --font-display: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0f1512;
+      --surface: #161e1a;
+      --ink: #e8eeea;
+      --muted: #94a39b;
+      --line: #27332c;
+      --accent: #46b183;
+      --accent-soft: #15291f;
+      --elsewhere: #e0944a;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #0f1512;
+    --surface: #161e1a;
+    --ink: #e8eeea;
+    --muted: #94a39b;
+    --line: #27332c;
+    --accent: #46b183;
+    --accent-soft: #15291f;
+    --elsewhere: #e0944a;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-display);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 3rem 4.5rem;
+  }
+  h1, h2 { text-wrap: balance; margin: 0; }
+  p { margin: 0; }
+
+  /* ---------------------------------------------------------- masthead -- */
+  .masthead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 2px solid var(--ink);
+  }
+  .mark {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    font-weight: 700;
+    font-size: 1.5rem;
+    letter-spacing: -0.02em;
+  }
+  .mark span { color: var(--accent); }
+  .mark .tile {
+    display: grid;
+    place-items: center;
+    width: 2.1rem; height: 2.1rem;
+    border-radius: 6px;
+    background: var(--accent);
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 0.8rem; font-weight: 600;
+  }
+  .meta {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    text-align: right;
+  }
+
+  .lede { margin-top: 2.25rem; max-width: 64ch; }
+  .lede h1 { font-size: clamp(1.7rem, 4.2vw, 2.45rem); letter-spacing: -0.025em; line-height: 1.18; }
+  .lede p { margin-top: 0.9rem; color: var(--muted); font-size: 1.03rem; }
+
+  /* ------------------------------------------------------------- payg -- */
+  .payg {
+    margin-top: 2.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.9rem 2rem;
+    padding: 1.2rem 1.4rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+  .payg-price {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.85rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+  .payg-price i { font-style: normal; font-size: 0.78rem; color: var(--muted); font-weight: 400; }
+  .payg-copy { min-width: 0; flex: 1 1 22ch; font-size: 0.93rem; color: var(--muted); }
+  .payg-copy b { color: var(--ink); font-weight: 600; }
+
+  /* ------------------------------------------------------------ ladder -- */
+  .section { margin-top: 3.25rem; }
+  .section > h2 { font-size: 1.22rem; letter-spacing: -0.015em; }
+  .section > .sub { margin-top: 0.4rem; color: var(--muted); font-size: 0.95rem; max-width: 64ch; }
+  .scroller { overflow-x: auto; margin-top: 1.1rem; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+  caption { text-align: left; caption-side: bottom; padding-top: 0.8rem; font-size: 0.8rem; color: var(--muted); }
+  th, td { padding: 0.72rem 0.9rem; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  thead th {
+    font-family: var(--font-mono);
+    font-size: 0.68rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--muted);
+    border-bottom-color: var(--ink);
+  }
+  td.num, th.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  td.tier { font-weight: 600; }
+  td.tier small {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 400;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    white-space: normal;
+  }
+  td.rate { color: var(--accent); font-weight: 600; }
+  td.elsewhere { color: var(--elsewhere); font-weight: 600; }
+  td.save { color: var(--accent); font-weight: 600; }
+  tbody tr:last-child td { border-bottom: none; }
+  tr.spot td { background: var(--accent-soft); }
+
+  /* -------------------------------------------------------- what counts -- */
+  .counts {
+    margin-top: 1.2rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1rem;
+  }
+  .count {
+    min-width: 0;
+    padding: 1.1rem 1.2rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+  .count h3 {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 0.7rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.12em;
+    color: var(--accent);
+  }
+  .count p { margin-top: 0.5rem; font-size: 0.91rem; color: var(--muted); }
+  .count p b { color: var(--ink); font-weight: 600; }
+
+  /* ---------------------------------------------------------- included -- */
+  .included {
+    margin-top: 1.1rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+    gap: 0.5rem 1.75rem;
+    list-style: none;
+    padding: 0;
+  }
+  .included li {
+    min-width: 0;
+    display: flex; gap: 0.6rem;
+    padding: 0.42rem 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.93rem;
+  }
+  .included li::before {
+    content: "";
+    flex: none;
+    width: 0.52rem; height: 0.52rem;
+    margin-top: 0.46rem;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
+  /* ------------------------------------------------------------- notes -- */
+  .notes {
+    margin-top: 3.25rem;
+    padding: 1.3rem 1.4rem;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  .notes h2 {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    text-transform: uppercase; letter-spacing: 0.13em;
+    color: var(--muted);
+  }
+  .notes ul { margin: 0.75rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.4rem; }
+  .notes li { font-size: 0.89rem; color: var(--muted); }
+  .notes b { color: var(--ink); font-weight: 600; }
+
+  footer {
+    margin-top: 2.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.8rem;
+    color: var(--muted);
+    display: flex; flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    justify-content: space-between;
+  }
+  footer .os { font-family: var(--font-mono); font-size: 0.72rem; }
+</style>
+
+<div class="wrap">
+  <header class="masthead">
+    <div class="mark"><span class="tile">TM</span>TMD<span>Map</span></div>
+    <div class="meta">
+      Rate card<br>
+      Effective November 2026
+    </div>
+  </header>
+
+  <div class="lede">
+    <h1>Ordnance Survey mapping, priced per drawing — and always under what you pay per site today.</h1>
+    <p>
+      Search a postcode, set the scale, export to CAD. One map costs £9.99 as
+      you go, and less the more you draw. Nothing to order, nothing to wait for.
+    </p>
+  </div>
+
+  <div class="payg">
+    <div class="payg-price">£9.99 <i>per map</i></div>
+    <div class="payg-copy">
+      <b>Pay as you go.</b> No commitment, no monthly fee. Buy a map when you
+      need one — <b>£2.01 less than the £12 list rate</b>, before you commit to
+      anything. Every plan below brings it down further.
+    </div>
+  </div>
+
+  <section class="section">
+    <h2>Monthly plans</h2>
+    <p class="sub">
+      Each plan includes a monthly allowance of maps at a fixed rate. Go over
+      and you simply pay your plan's rate for the extra — never more.
+    </p>
+    <div class="scroller">
+      <table>
+        <thead>
+          <tr>
+            <th>Plan</th>
+            <th class="num">Maps a month</th>
+            <th class="num">Rate per map</th>
+            <th class="num">Saving vs £12</th>
+            <th class="num">Monthly</th>
+            <th class="num">Annual</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="tier">Starter<small>Occasional drawing</small></td>
+            <td class="num">50</td>
+            <td class="num rate">£8.00</td>
+            <td class="num save">£4.00 · 33%</td>
+            <td class="num">£400</td>
+            <td class="num">£4,000</td>
+          </tr>
+          <tr class="spot">
+            <td class="tier">Studio<small>One full-time drawer</small></td>
+            <td class="num">150</td>
+            <td class="num rate">£7.00</td>
+            <td class="num save">£5.00 · 42%</td>
+            <td class="num">£1,050</td>
+            <td class="num">£10,500</td>
+          </tr>
+          <tr>
+            <td class="tier">Business<small>Two to three drawers</small></td>
+            <td class="num">400</td>
+            <td class="num rate">£6.00</td>
+            <td class="num save">£6.00 · 50%</td>
+            <td class="num">£2,400</td>
+            <td class="num">£24,000</td>
+          </tr>
+          <tr>
+            <td class="tier">Corporate<small>A drawing department</small></td>
+            <td class="num">1,000</td>
+            <td class="num rate">£5.00</td>
+            <td class="num save">£7.00 · 58%</td>
+            <td class="num">£5,000</td>
+            <td class="num">£50,000</td>
+          </tr>
+          <tr>
+            <td class="tier">Enterprise<small>Multi-site, unlimited users</small></td>
+            <td class="num">1,000+</td>
+            <td class="num rate">From £4.00</td>
+            <td class="num save">£8.00 · 67%</td>
+            <td class="num">On application</td>
+            <td class="num">On application</td>
+          </tr>
+        </tbody>
+      </table>
+      <caption>
+        Annual plans are ten months for twelve — two months free. Unlimited
+        named users on every plan; the allowance is shared across your team.
+      </caption>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>What that saves you over a year</h2>
+    <p class="sub">
+      Buying per site from a licensed supplier lists at £12 a map. A CAD
+      technician working to a normal industry target produces around ten
+      drawings a day, so these volumes are a working year, not a best case.
+    </p>
+    <div class="scroller">
+      <table>
+        <thead>
+          <tr>
+            <th>Your team</th>
+            <th class="num">Maps a month</th>
+            <th class="num">Per site at £12</th>
+            <th class="num">TMDMap annual</th>
+            <th class="num">You keep</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Part-time drawing <small style="color:var(--muted)">Starter</small></td>
+            <td class="num">50</td>
+            <td class="num elsewhere">£7,200</td>
+            <td class="num">£4,000</td>
+            <td class="num save">£3,200 · 44%</td>
+          </tr>
+          <tr>
+            <td>One drawer <small style="color:var(--muted)">Studio</small></td>
+            <td class="num">150</td>
+            <td class="num elsewhere">£21,600</td>
+            <td class="num">£10,500</td>
+            <td class="num save">£11,100 · 51%</td>
+          </tr>
+          <tr>
+            <td>Two to three drawers <small style="color:var(--muted)">Business</small></td>
+            <td class="num">400</td>
+            <td class="num elsewhere">£57,600</td>
+            <td class="num">£24,000</td>
+            <td class="num save">£33,600 · 58%</td>
+          </tr>
+          <tr>
+            <td>A drawing department <small style="color:var(--muted)">Corporate</small></td>
+            <td class="num">1,000</td>
+            <td class="num elsewhere">£144,000</td>
+            <td class="num">£50,000</td>
+            <td class="num save">£94,000 · 65%</td>
+          </tr>
+        </tbody>
+      </table>
+      <caption>
+        Per-site figure uses the published £12 list rate for OS MasterMap.
+        Larger sites can need more than one sheet, which raises that column
+        further. Annual plans already include two months free, which is why the
+        yearly saving beats the per-map saving.
+      </caption>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>What counts as a map</h2>
+    <div class="counts">
+      <div class="count">
+        <h3>Counted</h3>
+        <p>
+          <b>One export of one site.</b> When you export a DXF, a PDF sheet or
+          a PNG for a location, that is one map off your allowance.
+        </p>
+      </div>
+      <div class="count">
+        <h3>Free</h3>
+        <p>
+          <b>Looking.</b> Searching addresses, panning, zooming, switching scale
+          or map style costs nothing. You only pay when you take something away.
+        </p>
+      </div>
+      <div class="count">
+        <h3>Free</h3>
+        <p>
+          <b>Re-exporting the same site for 30 days.</b> Revisions, extra
+          phases and a different scale of the same location do not count again.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>Included on every plan</h2>
+    <ul class="included">
+      <li>Postcode, address and grid reference search</li>
+      <li>Drawing scales from 1:200 to 1:2500</li>
+      <li>Three map styles: line, buildings filled, full OS colour</li>
+      <li>DXF export, already separated onto TM layers</li>
+      <li>PDF drawing sheet with title block and scale bar</li>
+      <li>PNG export for dropping straight into a drawing</li>
+      <li>OSGB36 British National Grid coordinates throughout</li>
+      <li>Unlimited named users — the allowance is shared</li>
+      <li>Unused maps roll over one month</li>
+      <li>Support by phone and email</li>
+    </ul>
+  </section>
+
+  <section class="notes">
+    <h2>Terms</h2>
+    <ul>
+      <li><b>Prices exclude VAT.</b></li>
+      <li><b>Annual plans are paid up front</b> and work out at ten months for twelve.</li>
+      <li><b>Monthly plans roll month to month.</b> Cancel any time before your next renewal.</li>
+      <li><b>Going over your allowance</b> is charged at your plan's own rate per map, not the pay-as-you-go rate.</li>
+      <li><b>Unused maps roll forward one month</b> and then expire.</li>
+      <li><b>Logins are per named user and are not to be shared.</b> Access is logged, and accounts in use by more than one person may be suspended.</li>
+      <li><b>Bulk extraction or redistribution</b> of the mapping is not permitted on any plan.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <div>TM Design Services Ltd · Registered in England and Wales, no. 17417666</div>
+    <div class="os">Contains OS data © Crown copyright and database right</div>
+  </footer>
+</div>

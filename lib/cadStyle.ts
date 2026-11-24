@@ -334,3 +334,65 @@ export function rewriteUrls(style: AnyStyle, base: string): AnyStyle {
     glyphs: typeof style.glyphs === "string" ? proxy(style.glyphs) : style.glyphs,
   };
 }
+
+/* -------------------------------------------------------------------------
+ * Layer groups.
+ *
+ * OS serve this style as roughly 1,200 individual layers, which is no use as
+ * a control panel. These group them the way a drawer thinks about a base map,
+ * so vegetation clutter or labels that clash with TM symbology can be dropped
+ * without touching anything else.
+ *
+ * Membership is decided from the source-layer name, because OS's own layer ids
+ * are not stable. Labels are tested first: a road name belongs with the other
+ * text, not with the roads.
+ * ---------------------------------------------------------------------- */
+
+export const LAYER_GROUPS = [
+  { id: "buildings", label: "Buildings" },
+  { id: "roads", label: "Roads & kerbs" },
+  { id: "paths", label: "Footways & paths" },
+  { id: "structures", label: "Walls & structures" },
+  { id: "boundaries", label: "Boundaries" },
+  { id: "land", label: "Land & vegetation" },
+  { id: "water", label: "Water" },
+  { id: "rail", label: "Railways" },
+  { id: "contours", label: "Contours" },
+  { id: "labels", label: "Names & numbers" },
+] as const;
+
+export type LayerGroupId = (typeof LAYER_GROUPS)[number]["id"];
+
+/** Groups hidden unless the drawer asks for them. */
+export const DEFAULT_HIDDEN: LayerGroupId[] = ["contours"];
+
+const GROUP_MATCHERS: Array<[LayerGroupId, RegExp]> = [
+  ["buildings", /^(bld_fts_buildingpart|Local_buildings|District_buildings)/],
+  ["roads", /^(trn_fts_roadtrackorpath|trn_fts_roadline|Roads)/],
+  ["paths", /^trn_ntwk_path/],
+  ["structures", /^str_fts_(structure|compoundstructure)/],
+  ["boundaries", /^str_fts_fieldboundary/],
+  ["rail", /^(trn_fts_rail|trn_fts_cartographicraildetail|Railway)/],
+  ["contours", /^Contours/],
+  ["water", /^(wtr_|Surfacewater|Waterlines|Foreshore|Water:)/],
+  [
+    "land",
+    /^(lnd_fts_|Woodland|Greenspace|Urban_areas|Functional_sites|National_park|GB_land|European_land|Ornament|Landcover|Landform)/,
+  ],
+];
+
+/**
+ * The group a style layer belongs to, or null for anything structural —
+ * backgrounds and the like — that should never be switched off.
+ */
+export function layerGroup(
+  sourceLayer: string | undefined,
+  type: string
+): LayerGroupId | null {
+  if (!sourceLayer) return null;
+  if (type === "symbol" || /\/label$/.test(sourceLayer)) return "labels";
+  for (const [id, re] of GROUP_MATCHERS) {
+    if (re.test(sourceLayer)) return id;
+  }
+  return null;
+}

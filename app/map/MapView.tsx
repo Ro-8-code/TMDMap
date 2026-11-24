@@ -4,8 +4,158 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import maplibregl, { Map as MLMap, type StyleSpecification } from "maplibre-gl";
 import { Brand } from "../brand";
 import type { SignIn } from "@/lib/devices";
-import { gridRef } from "@/lib/osgb";
+import { gridRef, gridToLatLon, latLonToGrid } from "@/lib/osgb";
+import {
+  LAYER_GROUPS,
+  DEFAULT_HIDDEN,
+  layerGroup,
+  type LayerGroupId,
+} from "@/lib/cadStyle";
 import { captureFilename, captureMap, metresPerPixel, zoomForScale } from "@/lib/capture";
+
+/* ------------------------------------------------------------------------
+ * Layer visibility and the National Grid graticule.
+ *
+ * Both are reapplied every time OS's stylesheet lands, because a style swap
+ * throws away every layer and source the map was holding.
+ * --------------------------------------------------------------------- */
+
+const GRID_SOURCE = "tmd-grid";
+const GRID_LINE_LAYER = "tmd-grid-lines";
+const GRID_LABEL_LAYER = "tmd-grid-labels";
+
+/** Spacings a surveyor would recognise, in metres. */
+const GRID_STEPS = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
+
+function applyVisibility(map: MLMap, hidden: LayerGroupId[]) {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+  const off = new Set(hidden);
+  for (const layer of style.layers) {
+    const group = layerGroup(
+      (layer as { "source-layer"?: string })["source-layer"],
+      layer.type
+    );
+    if (!group) continue;
+    try {
+      map.setLayoutProperty(layer.id, "visibility", off.has(group) ? "none" : "visible");
+    } catch {
+      // The layer went away during a style swap; the next styledata fixes it.
+    }
+  }
+}
+
+/**
+ * Lines at round eastings and northings across the current view.
+ *
+ * A National Grid line is straight on the grid but very slightly curved in
+ * latitude/longitude, so each one is sampled rather than drawn corner to
+ * corner. Nine points is far more than a drawing sheet needs and costs
+ * nothing.
+ */
+function buildGrid(map: MLMap): GeoJSON.FeatureCollection {
+  const b = map.getBounds();
+  const corners = [
+    latLonToGrid(b.getSouth(), b.getWest()),
+    latLonToGrid(b.getSouth(), b.getEast()),
+    latLonToGrid(b.getNorth(), b.getWest()),
+    latLonToGrid(b.getNorth(), b.getEast()),
+  ];
+  const eastings = corners.map((c) => c.easting);
+  const northings = corners.map((c) => c.northing);
+  const eMin = Math.min(...eastings);
+  const eMax = Math.max(...eastings);
+  const nMin = Math.min(...northings);
+  const nMax = Math.max(...northings);
+
+  // Aim for six or so lines across the view, whichever round step gives that.
+  const span = Math.max(eMax - eMin, nMax - nMin);
+  const step = GRID_STEPS.find((s) => span / s <= 8) ?? GRID_STEPS[GRID_STEPS.length - 1];
+
+  const features: GeoJSON.Feature[] = [];
+  const SAMPLES = 8;
+
+  for (let e = Math.ceil(eMin / step) * step; e <= eMax; e += step) {
+    const coords: [number, number][] = [];
+    for (let i = 0; i <= SAMPLES; i++) {
+      const n = nMin + ((nMax - nMin) * i) / SAMPLES;
+      const { lat, lon } = gridToLatLon(e, n);
+      coords.push([lon, lat]);
+    }
+    features.push({
+      type: "Feature",
+      geometry: { type: "LineString", coordinates: coords },
+      properties: { label: String(Math.round(e)), axis: "E" },
+    });
+  }
+
+  for (let n = Math.ceil(nMin / step) * step; n <= nMax; n += step) {
+    const coords: [number, number][] = [];
+    for (let i = 0; i <= SAMPLES; i++) {
+      const e = eMin + ((eMax - eMin) * i) / SAMPLES;
+      const { lat, lon } = gridToLatLon(e, n);
+      coords.push([lon, lat]);
+    }
+    features.push({
+      type: "Feature",
+      geometry: { type: "LineString", coordinates: coords },
+      properties: { label: String(Math.round(n)), axis: "N" },
+    });
+  }
+
+  return { type: "FeatureCollection", features };
+}
+
+function drawGrid(map: MLMap, on: boolean) {
+  if (!map.isStyleLoaded()) return;
+
+  if (!on) {
+    for (const id of [GRID_LABEL_LAYER, GRID_LINE_LAYER]) {
+      if (map.getLayer(id)) map.removeLayer(id);
+    }
+    if (map.getSource(GRID_SOURCE)) map.removeSource(GRID_SOURCE);
+    return;
+  }
+
+  const data = buildGrid(map);
+  const existing = map.getSource(GRID_SOURCE) as maplibregl.GeoJSONSource | undefined;
+  if (existing) {
+    existing.setData(data);
+    return;
+  }
+
+  map.addSource(GRID_SOURCE, { type: "geojson", data });
+  map.addLayer({
+    id: GRID_LINE_LAYER,
+    type: "line",
+    source: GRID_SOURCE,
+    paint: {
+      "line-color": "#7a8f9c",
+      "line-width": 0.6,
+      "line-opacity": 0.75,
+      "line-dasharray": [6, 4],
+    },
+  });
+  map.addLayer({
+    id: GRID_LABEL_LAYER,
+    type: "symbol",
+    source: GRID_SOURCE,
+    layout: {
+      "symbol-placement": "line",
+      "text-field": ["get", "label"],
+      "text-font": ["Source Sans Pro Regular"],
+      "text-size": 10,
+      "text-letter-spacing": 0.06,
+      "text-keep-upright": true,
+      "symbol-spacing": 260,
+    },
+    paint: {
+      "text-color": "#5b6f7d",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1.6,
+    },
+  });
+}
 
 type Hit = {
   id: string;
@@ -156,11 +306,20 @@ export default function MapView({
   const [clean, setClean] = useState(false);
   const [ink, setInk] = useState<"light" | "medium" | "dark">("medium");
   const [theme, setTheme] = useState<"mono" | "building-fill" | "colour">("mono");
+  const [hidden, setHidden] = useState<LayerGroupId[]>(DEFAULT_HIDDEN);
+  const [showGrid, setShowGrid] = useState(false);
   const [showSecurity, setShowSecurity] = useState(false);
   const [exportingDxf, setExportingDxf] = useState(false);
 
   // Held in a ref so the export callback doesn't re-create on every layer swap.
   const attributionRef = useRef(LAYERS[0].attribution);
+
+  // The map's own event handlers are registered once and would otherwise close
+  // over the state as it was on the first render, so they read it from a ref.
+  const hiddenRef = useRef(hidden);
+  hiddenRef.current = hidden;
+  const showGridRef = useRef(showGrid);
+  showGridRef.current = showGrid;
 
   /* ------------------------------- the map ------------------------------- */
 
@@ -195,6 +354,14 @@ export default function MapView({
     };
     map.on("move", sync);
 
+    // A style swap discards every layer, so visibility and the grid have to be
+    // reapplied each time OS's stylesheet lands rather than set once.
+    map.on("styledata", () => {
+      applyVisibility(map, hiddenRef.current);
+      drawGrid(map, showGridRef.current);
+    });
+    map.on("moveend", () => drawGrid(map, showGridRef.current));
+
     mapRef.current = map;
     return () => {
       map.remove();
@@ -215,6 +382,18 @@ export default function MapView({
     map.setStyle(`/api/ngd-style?mode=cad&ink=${ink}&theme=${theme}`);
     map.once("styledata", () => map.jumpTo({ center, zoom }));
   }, [ink, theme]);
+
+  // Switching a group off is a visibility change, not a style reload: no
+  // refetch, no OS transactions, and it lands instantly.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) applyVisibility(map, hidden);
+  }, [hidden]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) drawGrid(map, showGrid);
+  }, [showGrid]);
 
   // Swapping basemap: replace the style but hold the current view, so
   // switching layers never loses the location you searched for.
@@ -610,6 +789,43 @@ export default function MapView({
                   {w[0].toUpperCase() + w.slice(1)}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="scales">
+            <div className="layers-title">Layers</div>
+            <div className="scale-row scale-row-wrap">
+              {LAYER_GROUPS.map((g) => {
+                const on = !hidden.includes(g.id);
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    className="scale-btn"
+                    data-active={on}
+                    aria-pressed={on}
+                    onClick={() =>
+                      setHidden((prev) =>
+                        prev.includes(g.id)
+                          ? prev.filter((x) => x !== g.id)
+                          : [...prev, g.id]
+                      )
+                    }
+                  >
+                    {g.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="scale-btn"
+                data-active={showGrid}
+                aria-pressed={showGrid}
+                onClick={() => setShowGrid((v) => !v)}
+                title="National Grid lines at round eastings and northings"
+              >
+                National Grid
+              </button>
             </div>
           </div>
 

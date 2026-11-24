@@ -165,3 +165,130 @@ export function gridRef(lat: number, lon: number, digits: 3 | 4 | 5 = 4): string
 
   return `${first}${second} ${e} ${n}`;
 }
+
+/* -------------------------------------------------------------------------
+ * The journey back: National Grid → WGS84.
+ *
+ * Drawing a National Grid graticule means putting lines at round eastings and
+ * northings — 377600m E, 245900m N — and those have to be placed on a map that
+ * thinks in latitude and longitude. That is the forward transformation run
+ * backwards: inverse transverse Mercator onto Airy 1830, then the Helmert
+ * transformation with every parameter negated.
+ *
+ * Correctness here is checked by round-tripping against latLonToGrid, which is
+ * itself verified against published OS grid references.
+ * ---------------------------------------------------------------------- */
+
+function radToDeg(r: number) {
+  return (r * 180) / Math.PI;
+}
+
+/** Airy 1830 lat/lon → WGS84 lat/lon. The Helmert transformation reversed. */
+function helmertToWGS84(phi: number, lambda: number) {
+  const { a, b } = AIRY1830;
+  const h = 0;
+  const sinPhi = Math.sin(phi);
+  const cosPhi = Math.cos(phi);
+  const eSq = (a * a - b * b) / (a * a);
+  const nu = a / Math.sqrt(1 - eSq * sinPhi * sinPhi);
+
+  const x1 = (nu + h) * cosPhi * Math.cos(lambda);
+  const y1 = (nu + h) * cosPhi * Math.sin(lambda);
+  const z1 = ((1 - eSq) * nu + h) * sinPhi;
+
+  // Every parameter negated — the inverse of the forward transformation.
+  const tx = -TX, ty = -TY, tz = -TZ, s = -S, rx = -RX, ry = -RY, rz = -RZ;
+
+  const x2 = tx + x1 * (1 + s) - y1 * rz + z1 * ry;
+  const y2 = ty + x1 * rz + y1 * (1 + s) - z1 * rx;
+  const z2 = tz - x1 * ry + y1 * rx + z1 * (1 + s);
+
+  const { a: a2, b: b2 } = WGS84;
+  const eSq2 = (a2 * a2 - b2 * b2) / (a2 * a2);
+  const p = Math.sqrt(x2 * x2 + y2 * y2);
+
+  let phi2 = Math.atan2(z2, p * (1 - eSq2));
+  let phiPrev = 2 * Math.PI;
+
+  for (let i = 0; i < 10 && Math.abs(phi2 - phiPrev) > 1e-12; i++) {
+    const nu2 = a2 / Math.sqrt(1 - eSq2 * Math.sin(phi2) * Math.sin(phi2));
+    phiPrev = phi2;
+    phi2 = Math.atan2(z2 + eSq2 * nu2 * Math.sin(phi2), p);
+  }
+
+  return { lat: radToDeg(phi2), lon: radToDeg(Math.atan2(y2, x2)) };
+}
+
+/** National Grid easting/northing in metres → WGS84 latitude/longitude. */
+export function gridToLatLon(easting: number, northing: number) {
+  const a = AIRY1830.a;
+  const b = AIRY1830.b;
+  const F0 = 0.9996012717;
+  const phi0 = degToRad(49);
+  const lambda0 = degToRad(-2);
+  const N0 = -100000;
+  const E0 = 400000;
+
+  const eSq = (a * a - b * b) / (a * a);
+  const n = (a - b) / (a + b);
+  const n2 = n * n;
+  const n3 = n2 * n;
+
+  // Walk phi towards the value whose meridional arc matches this northing.
+  let phi = (northing - N0) / (a * F0) + phi0;
+  let M = 0;
+
+  for (let i = 0; i < 20; i++) {
+    const dPhi = phi - phi0;
+    const sPhi = phi + phi0;
+    M =
+      b *
+      F0 *
+      ((1 + n + (5 / 4) * n2 + (5 / 4) * n3) * dPhi -
+        (3 * n + 3 * n2 + (21 / 8) * n3) * Math.sin(dPhi) * Math.cos(sPhi) +
+        ((15 / 8) * n2 + (15 / 8) * n3) * Math.sin(2 * dPhi) * Math.cos(2 * sPhi) -
+        (35 / 24) * n3 * Math.sin(3 * dPhi) * Math.cos(3 * sPhi));
+
+    const remaining = northing - N0 - M;
+    if (Math.abs(remaining) < 1e-5) break;
+    phi += remaining / (a * F0);
+  }
+
+  const sinPhi = Math.sin(phi);
+  const cosPhi = Math.cos(phi);
+  const tanPhi = Math.tan(phi);
+
+  const nu = (a * F0) / Math.sqrt(1 - eSq * sinPhi * sinPhi);
+  const rho = (a * F0 * (1 - eSq)) / Math.pow(1 - eSq * sinPhi * sinPhi, 1.5);
+  const eta2 = nu / rho - 1;
+
+  const tan2 = tanPhi * tanPhi;
+  const tan4 = tan2 * tan2;
+  const tan6 = tan4 * tan2;
+  const secPhi = 1 / cosPhi;
+
+  const nu3 = nu * nu * nu;
+  const nu5 = nu3 * nu * nu;
+  const nu7 = nu5 * nu * nu;
+
+  const VII = tanPhi / (2 * rho * nu);
+  const VIII = (tanPhi / (24 * rho * nu3)) * (5 + 3 * tan2 + eta2 - 9 * tan2 * eta2);
+  const IX = (tanPhi / (720 * rho * nu5)) * (61 + 90 * tan2 + 45 * tan4);
+  const X = secPhi / nu;
+  const XI = (secPhi / (6 * nu3)) * (nu / rho + 2 * tan2);
+  const XII = (secPhi / (120 * nu5)) * (5 + 28 * tan2 + 24 * tan4);
+  const XIIA = (secPhi / (5040 * nu7)) * (61 + 662 * tan2 + 1320 * tan4 + 720 * tan6);
+
+  const dE = easting - E0;
+  const dE2 = dE * dE;
+  const dE3 = dE2 * dE;
+  const dE4 = dE3 * dE;
+  const dE5 = dE4 * dE;
+  const dE6 = dE5 * dE;
+  const dE7 = dE6 * dE;
+
+  const latAiry = phi - VII * dE2 + VIII * dE4 - IX * dE6;
+  const lonAiry = lambda0 + X * dE - XI * dE3 + XII * dE5 - XIIA * dE7;
+
+  return helmertToWGS84(latAiry, lonAiry);
+}
