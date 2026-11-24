@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser, withinRateLimit } from "@/lib/apiAuth";
-import { rewriteUrls, toCadLinework, type AnyStyle, type InkWeight } from "@/lib/cadStyle";
+import {
+  rewriteUrls,
+  toCadLinework,
+  type AnyStyle,
+  type InkWeight,
+  type MapTheme,
+} from "@/lib/cadStyle";
 
 /**
  * Serves the OS NGD vector style, rewritten for drawing use.
@@ -35,6 +41,10 @@ export async function GET(request: NextRequest) {
   const ink: InkWeight =
     inkParam === "medium" || inkParam === "dark" ? inkParam : "light";
 
+  const themeParam = request.nextUrl.searchParams.get("theme");
+  const theme: MapTheme =
+    themeParam === "building-fill" || themeParam === "colour" ? themeParam : "mono";
+
   const upstream = await fetch(`${NGD_BASE}/styles/${encodeURIComponent(styleId)}?key=${key}`, {
     headers: { Accept: "application/json" },
     next: { revalidate: 60 * 60 * 24 },
@@ -51,7 +61,7 @@ export async function GET(request: NextRequest) {
   const origin = request.nextUrl.origin;
 
   const rewritten = rewriteUrls(style, origin);
-  const final = mode === "cad" ? toCadLinework(rewritten, ink) : rewritten;
+  const final = mode === "cad" ? toCadLinework(rewritten, ink, theme) : rewritten;
 
   return NextResponse.json(final, {
     headers: { "Cache-Control": "public, max-age=3600, s-maxage=86400" },

@@ -155,6 +155,7 @@ export default function MapView({
   const [note, setNote] = useState<string | null>(null);
   const [clean, setClean] = useState(false);
   const [ink, setInk] = useState<"light" | "medium" | "dark">("medium");
+  const [theme, setTheme] = useState<"mono" | "building-fill" | "colour">("mono");
   const [showSecurity, setShowSecurity] = useState(false);
   const [exportingDxf, setExportingDxf] = useState(false);
 
@@ -169,7 +170,7 @@ export default function MapView({
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: osConfigured
-        ? `/api/ngd-style?mode=cad&ink=${ink}`
+        ? `/api/ngd-style?mode=cad&ink=${ink}&theme=${theme}`
         : styleFor("osm"),
       center: [-3.2, 54.5], // roughly centred on Great Britain
       // Must clear the NGD source's minzoom of 6, or the default basemap opens
@@ -201,18 +202,19 @@ export default function MapView({
     };
   }, [osConfigured]);
 
-  // Changing ink weight reloads the style. The view is held so the map does
-  // not jump while someone is comparing weights.
-  const firstInk = useRef(ink);
+  // Changing ink weight or colour theme reloads the style. The view is held so
+  // the map does not jump while someone is comparing them side by side.
+  const firstStyleKey = useRef(`${ink}|${theme}`);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || ink === firstInk.current) return;
-    firstInk.current = ink;
+    const key = `${ink}|${theme}`;
+    if (!map || key === firstStyleKey.current) return;
+    firstStyleKey.current = key;
     const center = map.getCenter();
     const zoom = map.getZoom();
-    map.setStyle(`/api/ngd-style?mode=cad&ink=${ink}`);
+    map.setStyle(`/api/ngd-style?mode=cad&ink=${ink}&theme=${theme}`);
     map.once("styledata", () => map.jumpTo({ center, zoom }));
-  }, [ink]);
+  }, [ink, theme]);
 
   // Swapping basemap: replace the style but hold the current view, so
   // switching layers never loses the location you searched for.
@@ -566,6 +568,34 @@ export default function MapView({
         <div id="map" ref={containerRef} />
 
         <div className="side-panel">
+          <div className="scales">
+            <div className="layers-title">Map style</div>
+            <div className="scale-row">
+              {([
+                ["mono", "Line"],
+                ["building-fill", "Buildings"],
+                ["colour", "Colour"],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="scale-btn"
+                  data-active={value === theme}
+                  onClick={() => setTheme(value)}
+                  title={
+                    value === "mono"
+                      ? "Grey linework — clearest under TM symbols"
+                      : value === "building-fill"
+                        ? "Black linework with buildings filled"
+                        : "Full Ordnance Survey cartographic colour"
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="scales">
             <div className="layers-title">Map weight</div>
             <div className="scale-row">

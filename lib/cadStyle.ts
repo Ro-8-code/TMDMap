@@ -113,8 +113,82 @@ const INK_SCALE: Record<InkWeight, { darken: number; widen: number }> = {
   dark: { darken: 0.72, widen: 1.35 },
 };
 
-export function toCadLinework(style: AnyStyle, ink: InkWeight = "light"): AnyStyle {
-  const { darken: d, widen: w } = INK_SCALE[ink];
+/**
+ * How the base map is coloured.
+ *
+ * "mono" is the drawing backdrop: every fill dropped to paper, linework in
+ * grey, so the cones, signs and hatching drawn over it stay the content.
+ *
+ * "building-fill" and "colour" match the two styles OS partners issue as
+ * prints. The palette below was sampled from issued OS MasterMap prints rather
+ * than guessed — buildings come out #ffdcaf on a full-colour sheet and a
+ * lighter #ffe4c2 where buildings are the only thing filled.
+ *
+ * For traffic management work "mono" usually wins: a full-colour base fights
+ * the coloured TM symbology laid over it. The other two are offered because
+ * that is the drawer's judgement, and because a client who has been buying
+ * prints from a mapping bureau expects to recognise what they are looking at.
+ */
+export type MapTheme = "mono" | "building-fill" | "colour";
+
+/** Buildings on a sheet where they are the only filled feature. */
+const BUILDING_ONLY_FILL = "#ffe4c2";
+
+/**
+ * OS cartographic fills, sampled from an issued 1:2500 MasterMap print.
+ * Anything not listed falls back to paper, so an unknown OS layer stays white
+ * rather than guessing a colour for it.
+ */
+const COLOUR_FILLS: Record<string, string> = {
+  bld_fts_buildingpart: "#ffdcaf",
+  Local_buildings: "#ffdcaf",
+  District_buildings: "#ffdcaf",
+
+  trn_fts_roadtrackorpath: "#d7d7d7",
+  Roads: "#d7d7d7",
+
+  wtr_fts_water: "#beffff",
+  Surfacewater: "#beffff",
+
+  lnd_fts_land: "#ffffcc",
+  lnd_fts_landform: "#d2ffb4",
+
+  str_fts_structure: "#d2d2aa",
+  str_fts_compoundstructure: "#d2d2aa",
+};
+
+/**
+ * Minimum ink darkening per theme.
+ *
+ * A coloured fill needs a line dark enough to hold its edge against it; the
+ * light grey that reads correctly on a white sheet disappears over peach. So
+ * the coloured themes impose a floor and the ink setting can only go darker.
+ */
+const THEME_INK_FLOOR: Record<MapTheme, number> = {
+  mono: 0,
+  "building-fill": 0.55,
+  colour: 0.45,
+};
+
+/** The fill a layer takes under a given theme. */
+function fillFor(src: string | undefined, theme: MapTheme): string {
+  if (theme === "mono") return PAPER;
+  if (theme === "building-fill") {
+    return src && src in COLOUR_FILLS && COLOUR_FILLS[src] === "#ffdcaf"
+      ? BUILDING_ONLY_FILL
+      : PAPER;
+  }
+  return (src && COLOUR_FILLS[src]) ?? PAPER;
+}
+
+export function toCadLinework(
+  style: AnyStyle,
+  ink: InkWeight = "light",
+  theme: MapTheme = "mono"
+): AnyStyle {
+  const scale = INK_SCALE[ink];
+  const w = scale.widen;
+  const d = Math.max(scale.darken, THEME_INK_FLOOR[theme]);
   const tune = (c: string) => darken(c, d);
   const layers: Record<string, any>[] = [];
 
@@ -135,8 +209,8 @@ export function toCadLinework(style: AnyStyle, ink: InkWeight = "light"): AnySty
         break;
 
       case "fill": {
-        // Keep the shape, drop the colour.
-        next.paint["fill-color"] = PAPER;
+        // Keep the shape; the theme decides whether it keeps a colour.
+        next.paint["fill-color"] = fillFor(src, theme);
         next.paint["fill-opacity"] = 1;
         next.paint["fill-outline-color"] = tune(weight?.color ?? DEFAULT_INK);
         delete next.paint["fill-pattern"];
