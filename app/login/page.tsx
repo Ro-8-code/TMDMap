@@ -7,6 +7,7 @@ import { Brand } from "../brand";
 import { createClient } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/env";
 import { recordSignIn } from "@/lib/devices";
+import { COMPANY_LINE } from "@/lib/company";
 
 function LoginForm() {
   const router = useRouter();
@@ -133,6 +134,10 @@ function LoginForm() {
 
       <p className="auth-foot">
         Accounts are issued by the administrator. Contact us if you need access.
+      </p>
+
+      <p className="auth-foot" style={{ marginTop: 8, opacity: 0.7 }}>
+        {COMPANY_LINE} <a href="/legal">Legal</a>
       </p>
     </div>
   );

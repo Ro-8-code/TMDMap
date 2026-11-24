@@ -143,7 +143,7 @@ export async function captureMap(
   if (account) {
     ctx.fillStyle = "#8a8a8a";
     ctx.font = `${Math.round(9 * dpr)}px ui-monospace, Menlo, monospace`;
-    ctx.fillText(`Issued via TMDMap · ${account}`, out.width - pad, src.height + Math.round(50 * dpr));
+    ctx.fillText(`Issued via TMDMap — TM Design Services Ltd · ${account}`, out.width - pad, src.height + Math.round(50 * dpr));
   }
   ctx.textAlign = "left";
 

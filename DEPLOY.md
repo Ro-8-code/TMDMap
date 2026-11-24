@@ -6,11 +6,11 @@ committed, the remote is set, and an SSH key is generated and waiting.
 
 ## Step 1 — add the SSH key to GitHub (one paste)
 
-Go to <https://github.com/settings/ssh/new>, title it `Roman's MacBook`, and
+Go to <https://github.com/settings/ssh/new>, title it `TMDMap deploy key`, and
 paste this as the key:
 
 ```
-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN6AOornsHNT/Zx7Y9K1lW38A6OFmV4jp9QAZ0v0vF9h roman@acobas.co.uk
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN6AOornsHNT/Zx7Y9K1lW38A6OFmV4jp9QAZ0v0vF9h tmdmap-deploy
 ```
 
 ## Step 2 — create the empty repo
