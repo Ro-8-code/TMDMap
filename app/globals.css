@@ -722,15 +722,4 @@ input::placeholder { color: var(--text-faint); }
 .panel-group { padding: 2px 0 6px; }
 .panel-group + .panel-group { border-top: 1px solid var(--ink-700); padding-top: 8px; }
 
-/* The group heading carries an optional action on the right. */
-.panel-group .layers-title {
-  display: flex; align-items: baseline; justify-content: space-between;
-}
 
-.panel-reset {
-  font: inherit; font-size: 10px; font-weight: 600;
-  letter-spacing: 0.4px; text-transform: none;
-  color: var(--text-faint); background: none; border: 0;
-  cursor: pointer; padding: 0;
-}
-.panel-reset:hover { color: var(--accent); text-decoration: underline; }

@@ -129,6 +129,17 @@ const INK_SCALE: Record<InkWeight, { darken: number; widen: number }> = {
  * that is the drawer's judgement, and because a client who has been buying
  * prints from a mapping bureau expects to recognise what they are looking at.
  */
+/**
+ * Bump this whenever the cartography below changes.
+ *
+ * The style endpoint is cached for an hour in the browser and a day on the
+ * CDN, keyed only by ink and theme. Without a version in the URL, a palette
+ * fix ships and every existing drawer carries on seeing the old one for up to
+ * a day with no way to force it -- which is exactly what happened when the
+ * small-scale colour fix landed and the map did not change.
+ */
+export const STYLE_VERSION = 2;
+
 export type MapTheme = "mono" | "building-fill" | "colour";
 
 /** Buildings on a sheet where they are the only filled feature. */
@@ -171,14 +182,34 @@ const THEME_INK_FLOOR: Record<MapTheme, number> = {
 };
 
 /** The fill a layer takes under a given theme. */
-function fillFor(src: string | undefined, theme: MapTheme): string {
+/**
+ * The fill a layer takes under a given theme.
+ *
+ * `original` is whatever OS had on the layer, and it matters at small scales.
+ * The sampled palette above came off a 1:2500 print, so it only names the
+ * detailed topography layers. Zoomed out, OS serve a different set entirely --
+ * GB_land, Urban_areas, Woodland, Greenspace, Foreshore, National_parks -- and
+ * returning paper for all of those turned "full colour" into a near-white page
+ * above about zoom 15. Measured against the live style: at zoom 8 to 15 only
+ * one or two of nine or ten fill sources were being coloured.
+ *
+ * So full colour now keeps OS's own cartography wherever there is no sampled
+ * value to use instead. The sampled values still win where they exist, because
+ * those are matched to what a customer gets on an issued print.
+ */
+function fillFor(
+  src: string | undefined,
+  theme: MapTheme,
+  original?: unknown
+): unknown {
   if (theme === "mono") return PAPER;
   if (theme === "building-fill") {
     return src && src in COLOUR_FILLS && COLOUR_FILLS[src] === "#ffdcaf"
       ? BUILDING_ONLY_FILL
       : PAPER;
   }
-  return (src && COLOUR_FILLS[src]) ?? PAPER;
+  if (src && COLOUR_FILLS[src]) return COLOUR_FILLS[src];
+  return original ?? PAPER;
 }
 
 export function toCadLinework(
@@ -210,8 +241,12 @@ export function toCadLinework(
 
       case "fill": {
         // Keep the shape; the theme decides whether it keeps a colour.
-        next.paint["fill-color"] = fillFor(src, theme);
-        next.paint["fill-opacity"] = 1;
+        next.paint["fill-color"] = fillFor(src, theme, layer.paint?.["fill-color"]);
+        // Forcing opacity to 1 is right for the flat themes, but full colour
+        // relies on OS's own layering -- woodland over land over coastline --
+        // and flattening it stacks solid blocks on top of each other.
+        next.paint["fill-opacity"] =
+          theme === "colour" ? (layer.paint?.["fill-opacity"] ?? 1) : 1;
         next.paint["fill-outline-color"] = tune(weight?.color ?? DEFAULT_INK);
         delete next.paint["fill-pattern"];
         layers.push(next);
