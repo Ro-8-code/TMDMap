@@ -923,16 +923,6 @@ export default function MapView({
           </button>
         )}
 
-        {!clean && readout.zoom < 15 && (
-          <div className="empty-state">
-            <div className="empty-title">Search a site to begin</div>
-            <p>
-              Type an address, street or postcode above. Ordnance Survey
-              topography is only published from zoom 15 — at this scale the map
-              is intentionally near-empty.
-            </p>
-          </div>
-        )}
 
         {showSecurity && (
           <div className="security-panel">
