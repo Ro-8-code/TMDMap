@@ -308,6 +308,32 @@ export default function MapView({
   const [theme, setTheme] = useState<"mono" | "building-fill" | "colour">("mono");
   const [hidden, setHidden] = useState<LayerGroupId[]>(DEFAULT_HIDDEN);
   const [showGrid, setShowGrid] = useState(false);
+
+  /**
+   * Whether the options panel is open.
+   *
+   * Starts open so the controls are found at all, and the choice is kept in
+   * the browser so a drawer who wants the map clear only closes it once.
+   * Reading localStorage can throw in a private window, so it is guarded and
+   * falls back to open rather than failing.
+   */
+  const [panelOpen, setPanelOpen] = useState(true);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("tmdmap.panel") === "closed") setPanelOpen(false);
+    } catch {
+      // No storage available; leave it open.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("tmdmap.panel", panelOpen ? "open" : "closed");
+    } catch {
+      // Not being able to remember the preference is not worth an error.
+    }
+  }, [panelOpen]);
   const [showSecurity, setShowSecurity] = useState(false);
   const [exportingDxf, setExportingDxf] = useState(false);
 
@@ -747,103 +773,147 @@ export default function MapView({
         <div id="map" ref={containerRef} />
 
         <div className="side-panel">
-          <div className="scales">
-            <div className="layers-title">Map style</div>
-            <div className="scale-row">
-              {([
-                ["mono", "Line"],
-                ["building-fill", "Buildings"],
-                ["colour", "Colour"],
-              ] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="scale-btn"
-                  data-active={value === theme}
-                  onClick={() => setTheme(value)}
-                  title={
-                    value === "mono"
-                      ? "Grey linework — clearest under TM symbols"
-                      : value === "building-fill"
-                        ? "Black linework with buildings filled"
-                        : "Full Ordnance Survey cartographic colour"
-                  }
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+          {/*
+            One panel instead of four floating boxes.
+            The controls were spread across the map, which meant the thing a
+            drawer reaches for most — line weight and colour — was the hardest
+            to find, and every box covered mapping. Collapsing is remembered,
+            so whoever prefers the map uncluttered only says so once.
+          */}
+          <div className="panel">
+            <button
+              type="button"
+              className="panel-head"
+              aria-expanded={panelOpen}
+              onClick={() => setPanelOpen((v) => !v)}
+            >
+              <span>Map options</span>
+              <span className="panel-caret" data-open={panelOpen}>›</span>
+            </button>
 
-          <div className="scales">
-            <div className="layers-title">Map weight</div>
-            <div className="scale-row">
-              {(["light", "medium", "dark"] as const).map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  className="scale-btn"
-                  data-active={w === ink}
-                  onClick={() => setInk(w)}
-                >
-                  {w[0].toUpperCase() + w.slice(1)}
-                </button>
-              ))}
-            </div>
-          </div>
+            {panelOpen && (
+              <div className="panel-body">
+                <div className="panel-group">
+                  <div className="layers-title">Line weight</div>
+                  <div className="scale-row">
+                    {([
+                      ["light", "Fine"],
+                      ["medium", "Medium"],
+                      ["dark", "Bold"],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className="scale-btn"
+                        data-active={value === ink}
+                        onClick={() => setInk(value)}
+                        title={
+                          value === "light"
+                            ? "Thinnest linework — matches an issued plot"
+                            : value === "medium"
+                              ? "A step heavier, easier to work over on screen"
+                              : "Heaviest — clearest when the drawing is busy"
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-          <div className="scales">
-            <div className="layers-title">Layers</div>
-            <div className="scale-row scale-row-wrap">
-              {LAYER_GROUPS.map((g) => {
-                const on = !hidden.includes(g.id);
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    className="scale-btn"
-                    data-active={on}
-                    aria-pressed={on}
-                    onClick={() =>
-                      setHidden((prev) =>
-                        prev.includes(g.id)
-                          ? prev.filter((x) => x !== g.id)
-                          : [...prev, g.id]
-                      )
-                    }
-                  >
-                    {g.label}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                className="scale-btn"
-                data-active={showGrid}
-                aria-pressed={showGrid}
-                onClick={() => setShowGrid((v) => !v)}
-                title="National Grid lines at round eastings and northings"
-              >
-                National Grid
-              </button>
-            </div>
-          </div>
+                <div className="panel-group">
+                  <div className="layers-title">Colour</div>
+                  <div className="scale-row">
+                    {([
+                      ["mono", "Line only"],
+                      ["building-fill", "Buildings"],
+                      ["colour", "Full colour"],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className="scale-btn"
+                        data-active={value === theme}
+                        onClick={() => setTheme(value)}
+                        title={
+                          value === "mono"
+                            ? "Grey linework on white — clearest under TM symbols"
+                            : value === "building-fill"
+                              ? "Buildings filled, everything else left white"
+                              : "Full Ordnance Survey cartographic colour"
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-          <div className="scales">
-            <div className="layers-title">Scale</div>
-            <div className="scale-row">
-              {SCALES.map((sc) => (
-                <button
-                  key={sc}
-                  type="button"
-                  className="scale-btn"
-                  data-active={Math.abs(readout.zoom - zoomForScale(sc, readout.lat)) < 0.05}
-                  onClick={() => applyScale(sc)}
-                >
-                  1:{sc}
-                </button>
-              ))}
-            </div>
+                <div className="panel-group">
+                  <div className="layers-title">
+                    Layers
+                    <button
+                      type="button"
+                      className="panel-reset"
+                      onClick={() => setHidden(DEFAULT_HIDDEN)}
+                      title="Put every layer back to its default"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  <div className="scale-row scale-row-wrap">
+                    {LAYER_GROUPS.map((g) => {
+                      const on = !hidden.includes(g.id);
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          className="scale-btn"
+                          data-active={on}
+                          aria-pressed={on}
+                          onClick={() =>
+                            setHidden((prev) =>
+                              prev.includes(g.id)
+                                ? prev.filter((x) => x !== g.id)
+                                : [...prev, g.id]
+                            )
+                          }
+                        >
+                          {g.label}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className="scale-btn"
+                      data-active={showGrid}
+                      aria-pressed={showGrid}
+                      onClick={() => setShowGrid((v) => !v)}
+                      title="National Grid lines at round eastings and northings"
+                    >
+                      National Grid
+                    </button>
+                  </div>
+                </div>
+
+                <div className="panel-group">
+                  <div className="layers-title">Scale</div>
+                  <div className="scale-row">
+                    {SCALES.map((sc) => (
+                      <button
+                        key={sc}
+                        type="button"
+                        className="scale-btn"
+                        data-active={Math.abs(readout.zoom - zoomForScale(sc, readout.lat)) < 0.05}
+                        onClick={() => applyScale(sc)}
+                      >
+                        1:{sc}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
