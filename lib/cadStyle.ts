@@ -34,7 +34,7 @@ export type AnyStyle = {
  */
 const PAPER = "#ffffff";
 const DEFAULT_INK = "#c0c0c0";
-const TEXT = "#8a8a8a";
+const TEXT = "#5f5f5f";
 
 type Weight = { color: string; width: number };
 
@@ -53,13 +53,13 @@ type Weight = { color: string; width: number };
  * has to work with them on screen before anything is plotted.
  */
 const WEIGHTS: Record<string, Weight> = {
-  bld_fts_buildingpart: { color: "#8f8f8f", width: 0.9 },
-  Local_buildings: { color: "#8f8f8f", width: 0.8 },
-  District_buildings: { color: "#8f8f8f", width: 0.8 },
+  bld_fts_buildingpart: { color: "#7d7d7d", width: 1.0 },
+  Local_buildings: { color: "#7d7d7d", width: 0.9 },
+  District_buildings: { color: "#7d7d7d", width: 0.9 },
 
-  trn_fts_roadtrackorpath: { color: "#9e9e9e", width: 0.85 },
-  trn_fts_roadline: { color: "#9e9e9e", width: 0.85 },
-  Roads: { color: "#9e9e9e", width: 0.85 },
+  trn_fts_roadtrackorpath: { color: "#8a8a8a", width: 0.95 },
+  trn_fts_roadline: { color: "#8a8a8a", width: 0.95 },
+  Roads: { color: "#8a8a8a", width: 0.95 },
   trn_ntwk_pathlink: { color: "#c4c4c4", width: 0.6 },
   trn_fts_rail: { color: "#a8a8a8", width: 0.75 },
   trn_fts_cartographicraildetail: { color: "#b4b4b4", width: 0.6 },
@@ -67,11 +67,11 @@ const WEIGHTS: Record<string, Weight> = {
   str_fts_structure: { color: "#b0b0b0", width: 0.7 },
   str_fts_structureline: { color: "#bcbcbc", width: 0.6 },
   str_fts_compoundstructure: { color: "#b0b0b0", width: 0.7 },
-  str_fts_fieldboundary: { color: "#d0d0d0", width: 0.5 },
+  str_fts_fieldboundary: { color: "#dcdcdc", width: 0.45 },
 
-  lnd_fts_land: { color: "#d4d4d4", width: 0.5 },
-  lnd_fts_landform: { color: "#d4d4d4", width: 0.5 },
-  lnd_fts_landformline: { color: "#d4d4d4", width: 0.5 },
+  lnd_fts_land: { color: "#dcdcdc", width: 0.45 },
+  lnd_fts_landform: { color: "#dcdcdc", width: 0.45 },
+  lnd_fts_landformline: { color: "#dcdcdc", width: 0.45 },
 
   wtr_fts_water: { color: "#a9c2d2", width: 0.7 },
   wtr_ntwk_waterlink: { color: "#a9c2d2", width: 0.6 },
@@ -138,7 +138,7 @@ const INK_SCALE: Record<InkWeight, { darken: number; widen: number }> = {
  * a day with no way to force it -- which is exactly what happened when the
  * small-scale colour fix landed and the map did not change.
  */
-export const STYLE_VERSION = 3;
+export const STYLE_VERSION = 4;
 
 export type MapTheme = "mono" | "building-fill" | "colour";
 
@@ -260,7 +260,7 @@ function roadRole(layer: Record<string, any>): "casing" | "fill" {
 }
 
 /** Casing ink for the small-scale road network, before the ink setting. */
-const ROAD_CASING = "#9a9a9a";
+const ROAD_CASING = "#8a8a8a";
 
 export function toCadLinework(
   style: AnyStyle,
@@ -344,16 +344,43 @@ export function toCadLinework(
         layers.push(next);
         break;
 
-      case "symbol":
+      case "symbol": {
         // Street names and house numbers are half the value of a survey
         // drawing, so they stay — just in drawing ink.
         next.paint["text-color"] = tune(TEXT);
         next.paint["text-halo-color"] = PAPER;
-        next.paint["text-halo-width"] = 1.4;
+        next.paint["text-halo-width"] = 1.6;
         delete next.layout["icon-image"];
         delete next.paint["icon-color"];
+
+        // OS lay street names along the road centreline, so a name on a steep
+        // road ends up near-vertical and the drawer has to turn the sheet to
+        // read it. Aligning the glyphs to the viewport keeps every name
+        // upright while it still follows the road it belongs to.
+        if (next.layout["text-field"] !== undefined) {
+          next.layout["text-rotation-alignment"] = "viewport";
+          next.layout["text-pitch-alignment"] = "viewport";
+          next.layout["text-keep-upright"] = true;
+
+          // A name placed at the middle of the visible stretch of road is far
+          // less likely to be sliced in half by the edge of the sheet than one
+          // placed wherever the line first has room.
+          if (next.layout["symbol-placement"] === "line") {
+            next.layout["symbol-placement"] = "line-center";
+          }
+
+          // Keep names clear of each other and of the sheet edge.
+          next.layout["text-padding"] = Math.max(
+            2,
+            Number(next.layout["text-padding"] ?? 2)
+          ) + 4;
+          next.layout["text-allow-overlap"] = false;
+          next.layout["text-ignore-placement"] = false;
+        }
+
         layers.push(next);
         break;
+      }
 
       case "fill-extrusion":
         // 3D buildings have no place on a plan drawing.

@@ -139,6 +139,15 @@ const LAYERS: LayerDef[] = [
 // draws at that scale on a 96 DPI display.
 const SCALES = [200, 500, 1250, 2500] as const;
 
+/**
+ * How long screenshot mode holds before the detailed still is shown.
+ *
+ * Long enough for the zoom-16 tiles to arrive and for MapLibre to finish
+ * placing street names, which is what stops names being missing or clipped on
+ * the finished sheet.
+ */
+const SETTLE_SECONDS = 5;
+
 function styleFor(layerId: LayerId): string | StyleSpecification {
   const layer = LAYERS.find((l) => l.id === layerId) ?? LAYERS[0];
 
@@ -205,6 +214,16 @@ export default function MapView({
   const [detail, setDetail] = useState<string | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
   const [detailFailed, setDetailFailed] = useState(false);
+  /**
+   * Seconds left on the settle countdown, or null when there isn't one.
+   *
+   * The detailed still is rendered from OS's zoom-16 topography, and the road
+   * names on it are placed by MapLibre once the tiles are all in. Screenshot
+   * too early and names are missing or half-placed, which is exactly the
+   * "snipped off" problem. So screenshot mode holds for a fixed few seconds
+   * and says so, rather than leaving the drawer guessing.
+   */
+  const [detailLeft, setDetailLeft] = useState<number | null>(null);
   const [ink, setInk] = useState<"light" | "medium" | "dark">("medium");
   const [theme, setTheme] = useState<"mono" | "building-fill" | "colour">("mono");
 
@@ -534,11 +553,13 @@ export default function MapView({
       });
       setDetailBusy(false);
       setDetailFailed(false);
+      setDetailLeft(null);
       return;
     }
 
     let dropped = false;
     let timer: ReturnType<typeof setTimeout>;
+    let tick: ReturnType<typeof setInterval> | undefined;
 
     const build = () => {
       clearTimeout(timer);
@@ -552,12 +573,28 @@ export default function MapView({
           });
           setDetailBusy(false);
           setDetailFailed(false);
+          setDetailLeft(null);
           return;
         }
         setDetailBusy(true);
         setDetailFailed(false);
+
+        // Count the hold down out loud, so it is obvious the map isn't
+        // finished rather than merely slow.
+        setDetailLeft(SETTLE_SECONDS);
+        clearInterval(tick);
+        tick = setInterval(() => {
+          setDetailLeft((n) => (n === null ? null : Math.max(0, n - 1)));
+        }, 1000);
+        const floor = new Promise<void>((done) =>
+          setTimeout(done, SETTLE_SECONDS * 1000)
+        );
+
         try {
           const next = await renderDetailView(map);
+          // Hold the full settle time even when the render beat it, so names
+          // and casings have landed before anyone takes the picture.
+          await floor;
           if (dropped) {
             URL.revokeObjectURL(next.url);
             return;
@@ -569,7 +606,11 @@ export default function MapView({
         } catch {
           if (!dropped) setDetailFailed(true);
         } finally {
-          if (!dropped) setDetailBusy(false);
+          clearInterval(tick);
+          if (!dropped) {
+            setDetailBusy(false);
+            setDetailLeft(null);
+          }
         }
       }, 250);
     };
@@ -589,6 +630,7 @@ export default function MapView({
     return () => {
       dropped = true;
       clearTimeout(timer);
+      clearInterval(tick);
       map.off("moveend", onMove);
     };
   }, [clean]);
@@ -742,7 +784,11 @@ export default function MapView({
         )}
 
         {clean && detailBusy && (
-          <div className="detail-busy">Wait for full detail to load</div>
+          <div className="detail-busy">
+            {detailLeft && detailLeft > 0
+              ? `Full detail in ${detailLeft}s — do not screenshot yet`
+              : "Finishing — do not screenshot yet"}
+          </div>
         )}
 
         {clean && detailFailed && (
