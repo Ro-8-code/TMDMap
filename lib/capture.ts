@@ -296,17 +296,26 @@ async function drawExport(
     .join("   ·   ");
   ctx.fillText(detail, pad + Math.round(220 * dpr), baseY);
 
-  // Attribution, right-aligned — it has to travel with the image.
+  /**
+   * Attribution, right-aligned — it has to travel with the image.
+   *
+   * OS require the copyright acknowledgement on mapping taken from their
+   * data, so it cannot come off: a drawing issued without it is outside the
+   * licence the customer is relying on. What it does not have to be is
+   * prominent, so it is set small and in a light grey that keeps it legible
+   * on the plot while staying out of the way of the drawing.
+   */
   ctx.textAlign = "right";
-  ctx.font = `${Math.round(10 * dpr)}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = "#9aa1a8";
+  ctx.font = `${Math.round(7.5 * dpr)}px ui-sans-serif, system-ui, sans-serif`;
   ctx.fillText(attribution, out.width - pad, src.height + Math.round(36 * dpr));
 
   // The account this came from. Deliberately legible rather than hidden: a
   // drawing produced on someone else's login carries their address, which
   // makes sharing a login cost the person who shared it.
   if (account) {
-    ctx.fillStyle = "#8a8a8a";
-    ctx.font = `${Math.round(9 * dpr)}px ui-monospace, Menlo, monospace`;
+    ctx.fillStyle = "#9aa1a8";
+    ctx.font = `${Math.round(7.5 * dpr)}px ui-monospace, Menlo, monospace`;
     ctx.fillText(`Issued via TMDMap — TM Design Services Ltd · ${account}`, out.width - pad, src.height + Math.round(50 * dpr));
   }
   ctx.textAlign = "left";
