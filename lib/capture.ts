@@ -1,7 +1,4 @@
-import maplibregl, {
-  type Map as MLMap,
-  type StyleSpecification as StyleSpec,
-} from "maplibre-gl";
+import maplibregl, { type Map as MLMap } from "maplibre-gl";
 import { gridRef } from "./osgb";
 
 /**
@@ -109,88 +106,12 @@ const DETAIL_ZOOM = 16;
  * and any hidden layer groups all carry over.
  */
 
-/**
- * Scales a MapLibre size property by a constant.
- *
- * A plain number is multiplied. An expression is wrapped in a multiply rather
- * than having its numbers rewritten, because an expression's numbers include
- * its zoom stops and multiplying those would move the ramp instead of scaling
- * its output. A legacy stop function has only its output values touched, for
- * the same reason.
- */
-function scaleSize(value: unknown, k: number): unknown {
-  if (value === undefined || value === null) return value;
-  if (typeof value === "number") return value * k;
-  if (Array.isArray(value)) return ["*", value, k];
-  if (typeof value === "object") {
-    const f = value as { stops?: Array<[number, number]> };
-    if (Array.isArray(f.stops)) {
-      return { ...f, stops: f.stops.map(([z, v]) => [z, v * k] as [number, number]) };
-    }
-  }
-  return value;
-}
-
-/**
- * Scales every line weight and label size in a style by a constant.
- *
- * The detailed view is drawn on a canvas `gain` times wider than the space it
- * is shown in, so that the extent can be covered from OS's detailed zoom. The
- * picture is then scaled back down to fit, which divides every line weight and
- * every label by that same `gain` -- which is why the detailed view came back
- * paler and with smaller names than the live map it replaced, when it was
- * supposed to be the better of the two.
- *
- * Multiplying the weights and sizes up by `gain` before the render cancels the
- * scale down, so what lands on screen carries the detailed geometry at the
- * weight and label size the drawer already had.
- */
-function magnifyStyle(style: StyleSpec, k: number): StyleSpec {
-  if (!(k > 1.001)) return style;
-  const layers = (style.layers ?? []).map((layer: Record<string, any>) => {
-    const paint = { ...(layer.paint ?? {}) };
-    const layout = { ...(layer.layout ?? {}) };
-
-    if (paint["line-width"] !== undefined) {
-      paint["line-width"] = scaleSize(paint["line-width"], k);
-    }
-    if (paint["line-gap-width"] !== undefined) {
-      paint["line-gap-width"] = scaleSize(paint["line-gap-width"], k);
-    }
-    if (paint["text-halo-width"] !== undefined) {
-      paint["text-halo-width"] = scaleSize(paint["text-halo-width"], k);
-    }
-    if (paint["circle-radius"] !== undefined) {
-      paint["circle-radius"] = scaleSize(paint["circle-radius"], k);
-    }
-    if (layout["text-size"] !== undefined) {
-      layout["text-size"] = scaleSize(layout["text-size"], k);
-    }
-    if (layout["icon-size"] !== undefined) {
-      layout["icon-size"] = scaleSize(layout["icon-size"], k);
-    }
-    // Label spacing and padding are in screen pixels too, so they have to
-    // climb with the glyphs or names crowd together on the big canvas and
-    // collide out of existence.
-    if (layout["symbol-spacing"] !== undefined) {
-      layout["symbol-spacing"] = scaleSize(layout["symbol-spacing"], k);
-    }
-    if (layout["text-padding"] !== undefined) {
-      layout["text-padding"] = scaleSize(layout["text-padding"], k);
-    }
-
-    return { ...layer, paint, layout };
-  });
-  return { ...style, layers } as StyleSpec;
-}
-
 async function renderOffscreen(
   source: MLMap,
   zoom: number,
   widthCss: number,
   heightCss: number,
-  pixelRatio: number,
-  magnify = 1
+  pixelRatio: number
 ): Promise<{ canvas: HTMLCanvasElement; map: MLMap; dispose: () => void }> {
   const holder = document.createElement("div");
   holder.style.cssText =
@@ -200,7 +121,7 @@ async function renderOffscreen(
   const centre = source.getCenter();
   const map = new maplibregl.Map({
     container: holder,
-    style: magnifyStyle(source.getStyle(), magnify),
+    style: source.getStyle(),
     center: [centre.lng, centre.lat],
     zoom,
     bearing: source.getBearing(),
@@ -275,68 +196,6 @@ function detailPlan(map: MLMap) {
 }
 
 /** Whether the view is zoomed out past the point where OS drop the detail. */
-/**
- * How far below the detailed zoom the on-screen still is still worth drawing.
- *
- * OS's detailed topography carries every field boundary, track and parcel
- * edge. Brought down to a wide extent that stops being detail and becomes
- * noise -- at around 1:15000 it buries the road network the drawer came for,
- * and the small-scale map OS serve for that scale is both cleaner and already
- * on screen. Three zoom levels is the point measured against the Lune valley,
- * where the detailed version read as scribble and the live map read as a
- * drawing.
- */
-const DETAIL_FLOOR = DETAIL_ZOOM - 3;
-
-export function needsDetailRender(map: MLMap): boolean {
-  const zoom = map.getZoom();
-  return zoom < DETAIL_ZOOM - 0.01 && zoom >= DETAIL_FLOOR;
-}
-
-/**
- * Draws the current extent at the detailed zoom for display on screen.
- *
- * Screenshot mode is how this drawer produces every drawing -- he frames the
- * site, hides the interface and screenshots it -- so the screen has to carry
- * the same detail the export does, or zooming out to fit the advance signs in
- * still gives him an unusable drawing. The image returned covers exactly the
- * extent the live map is showing, so it can be laid straight over it.
- *
- * Resolution is aimed at the display rather than at a plot: enough to look
- * sharp at the size it is shown, and no more, because this runs while someone
- * is waiting rather than on a deliberate export.
- */
-export async function renderDetailView(
-  map: MLMap
-): Promise<{ url: string; width: number; height: number }> {
-  const plan = detailPlan(map);
-  const screenRatio = map.getCanvas().width / plan.cssWidth;
-  const wanted = (plan.cssWidth * screenRatio) / plan.widthCss;
-  const pixelRatio = Math.max(
-    1,
-    Math.min(wanted, MAX_EXPORT_PX / Math.max(plan.widthCss, plan.heightCss))
-  );
-
-  const offscreen = await renderOffscreen(
-    map,
-    plan.detailZoom,
-    plan.widthCss,
-    plan.heightCss,
-    pixelRatio,
-    plan.gain
-  );
-  try {
-    const canvas = offscreen.canvas;
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/png")
-    );
-    if (!blob) throw new Error("Could not draw the detailed view.");
-    return { url: URL.createObjectURL(blob), width: canvas.width, height: canvas.height };
-  } finally {
-    offscreen.dispose();
-  }
-}
-
 export async function captureMap(
   map: MLMap,
   label: string,
@@ -347,21 +206,14 @@ export async function captureMap(
   const centre = map.getCenter();
   const zoom = map.getZoom();
 
-  const { cssWidth, detailZoom, widthCss, heightCss, gain } = detailPlan(map);
+  const { cssWidth, detailZoom, widthCss, heightCss } = detailPlan(map);
 
   // Spend any pixels left under the cap on resolution, so a view that was
   // already detailed still comes out at print density rather than screen.
   const ratioCeiling = MAX_EXPORT_PX / Math.max(widthCss, heightCss);
   const pixelRatio = Math.max(1, Math.min(TARGET_EXPORT_PX / widthCss, ratioCeiling));
 
-  const offscreen = await renderOffscreen(
-    map,
-    detailZoom,
-    widthCss,
-    heightCss,
-    pixelRatio,
-    gain
-  );
+  const offscreen = await renderOffscreen(map, detailZoom, widthCss, heightCss, pixelRatio);
   try {
     // Ground per output pixel, which is what the scale bar and the burned-in
     // figure are measured against -- taken from the zoom actually rendered.

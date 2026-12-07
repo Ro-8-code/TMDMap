@@ -15,8 +15,6 @@ import {
   captureFilename,
   captureMap,
   metresPerPixel,
-  needsDetailRender,
-  renderDetailView,
   zoomForScale,
 } from "@/lib/capture";
 
@@ -139,14 +137,6 @@ const LAYERS: LayerDef[] = [
 // draws at that scale on a 96 DPI display.
 const SCALES = [200, 500, 1250, 2500] as const;
 
-/**
- * How long screenshot mode holds before the detailed still is shown.
- *
- * Long enough for the zoom-16 tiles to arrive and for MapLibre to finish
- * placing street names, which is what stops names being missing or clipped on
- * the finished sheet.
- */
-const SETTLE_SECONDS = 5;
 
 function styleFor(layerId: LayerId): string | StyleSpecification {
   const layer = LAYERS.find((l) => l.id === layerId) ?? LAYERS[0];
@@ -202,28 +192,6 @@ export default function MapView({
   const [note, setNote] = useState<string | null>(null);
   const [clean, setClean] = useState(false);
 
-  /**
-   * The detailed still shown over the map in screenshot mode.
-   *
-   * Screenshot mode is how drawings actually get made here -- frame the site,
-   * hide the interface, screenshot -- so it has to carry the same detail the
-   * PNG export does. OS stop serving topography below zoom 16, so zoomed out
-   * the live map has nothing but generalised lines in it; this is the same
-   * extent redrawn from the zoom 16 tiles and laid over the top.
-   */
-  const [detail, setDetail] = useState<string | null>(null);
-  const [detailBusy, setDetailBusy] = useState(false);
-  const [detailFailed, setDetailFailed] = useState(false);
-  /**
-   * Seconds left on the settle countdown, or null when there isn't one.
-   *
-   * The detailed still is rendered from OS's zoom-16 topography, and the road
-   * names on it are placed by MapLibre once the tiles are all in. Screenshot
-   * too early and names are missing or half-placed, which is exactly the
-   * "snipped off" problem. So screenshot mode holds for a fixed few seconds
-   * and says so, rather than leaving the drawer guessing.
-   */
-  const [detailLeft, setDetailLeft] = useState<number | null>(null);
   const [ink, setInk] = useState<"light" | "medium" | "dark">("medium");
   const [theme, setTheme] = useState<"mono" | "building-fill" | "colour">("mono");
 
@@ -538,105 +506,6 @@ export default function MapView({
     }
   }
 
-  /**
-   * Redraw the detailed still whenever screenshot mode is on and the view
-   * settles. Panning and zooming stay on the live map, which is responsive;
-   * the still is replaced once movement stops, so framing never fights a
-   * render that takes a few seconds.
-   */
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !clean) {
-      setDetail((url) => {
-        if (url) URL.revokeObjectURL(url);
-        return null;
-      });
-      setDetailBusy(false);
-      setDetailFailed(false);
-      setDetailLeft(null);
-      return;
-    }
-
-    let dropped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    let tick: ReturnType<typeof setInterval> | undefined;
-
-    const build = () => {
-      clearTimeout(timer);
-      // Let the view settle before spending a render on it.
-      timer = setTimeout(async () => {
-        if (dropped) return;
-        if (!needsDetailRender(map)) {
-          setDetail((url) => {
-            if (url) URL.revokeObjectURL(url);
-            return null;
-          });
-          setDetailBusy(false);
-          setDetailFailed(false);
-          setDetailLeft(null);
-          return;
-        }
-        setDetailBusy(true);
-        setDetailFailed(false);
-
-        // Count the hold down out loud, so it is obvious the map isn't
-        // finished rather than merely slow. Each new extent gets its own
-        // count, so this runs every time the view moves, not just the first
-        // time screenshot mode is opened.
-        clearInterval(tick);
-        setDetailLeft(SETTLE_SECONDS);
-        tick = setInterval(() => {
-          setDetailLeft((n) => (n === null ? null : Math.max(0, n - 1)));
-        }, 1000);
-        const floor = new Promise<void>((done) =>
-          setTimeout(done, SETTLE_SECONDS * 1000)
-        );
-
-        try {
-          const next = await renderDetailView(map);
-          // Hold the full settle time even when the render beat it, so names
-          // and casings have landed before anyone takes the picture.
-          await floor;
-          if (dropped) {
-            URL.revokeObjectURL(next.url);
-            return;
-          }
-          setDetail((url) => {
-            if (url) URL.revokeObjectURL(url);
-            return next.url;
-          });
-        } catch {
-          if (!dropped) setDetailFailed(true);
-        } finally {
-          clearInterval(tick);
-          if (!dropped) {
-            setDetailBusy(false);
-            setDetailLeft(null);
-          }
-        }
-      }, 250);
-    };
-
-    const onMove = () => {
-      // The still is for the old extent now, so drop it rather than leave a
-      // picture of somewhere else sitting under the crosshairs.
-      setDetail((url) => {
-        if (url) URL.revokeObjectURL(url);
-        return null;
-      });
-      build();
-    };
-
-    build();
-    map.on("moveend", onMove);
-    return () => {
-      dropped = true;
-      clearTimeout(timer);
-      clearInterval(tick);
-      map.off("moveend", onMove);
-    };
-  }, [clean]);
-
   // X or Enter leaves screenshot mode — there is almost no UI left to click.
   useEffect(() => {
     if (!clean) return;
@@ -790,31 +659,6 @@ export default function MapView({
       <div className="map-area">
         <div id="map" ref={containerRef} />
 
-        {clean && detail && (
-          /* Covers the live map exactly: same centre, same extent, drawn from
-             the zoom OS actually serve topography at. */
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="detail-still" src={detail} alt="" draggable={false} />
-        )}
-
-        {clean && detailBusy && (
-          <div className="detail-busy">
-            {detailLeft !== null && detailLeft > 0
-              ? `${detailLeft}`
-              : "Finishing"}
-            <span>
-              {detailLeft !== null && detailLeft > 0
-                ? "Loading full detail. Do not screenshot yet."
-                : "Do not screenshot yet."}
-            </span>
-          </div>
-        )}
-
-        {clean && detailFailed && (
-          <div className="detail-busy detail-busy--failed">
-            Full detail could not load. Move the map to try again.
-          </div>
-        )}
 
         <div className="side-panel">
           {/*
