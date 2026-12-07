@@ -635,11 +635,23 @@ export default function MapView({
     };
   }, [clean]);
 
-  // Escape leaves screenshot mode — there's almost no UI left to click.
+  // X or Enter leaves screenshot mode — there is almost no UI left to click.
   useEffect(() => {
     if (!clean) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setClean(false);
+      // Escape used to leave screenshot mode, and it was the wrong key to
+      // choose. Safari takes Escape for itself to leave full screen, so one
+      // press dropped the browser out of full screen and left the window at
+      // half size mid-drawing. The browser gets Escape either way -- a page
+      // cannot take it back -- so screenshot mode uses its own keys instead.
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || el?.isContentEditable) return;
+      if (e.key === "x" || e.key === "X" || e.key === "Enter") {
+        e.preventDefault();
+        setClean(false);
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -736,7 +748,7 @@ export default function MapView({
           className="linkbtn"
           type="button"
           onClick={() => setClean(true)}
-          title="Hide everything for a clean screenshot (Esc to come back)"
+          title="Hide everything for a clean screenshot (press X to come back)"
         >
           Screenshot mode
         </button>
@@ -897,7 +909,7 @@ export default function MapView({
 
         {clean && (
           <button className="exit-clean" type="button" onClick={() => setClean(false)}>
-            Exit screenshot mode · Esc
+            Exit screenshot mode · press X
           </button>
         )}
 
