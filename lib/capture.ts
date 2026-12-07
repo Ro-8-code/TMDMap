@@ -40,6 +40,40 @@ function niceBarLength(maxMetres: number) {
  * have to be pixels in the image itself. Scaling the raster against a known
  * ground length is the reliable way in, whatever DPI the export happened at.
  */
+/**
+ * Pixels across we aim for in an export.
+ *
+ * A drawing office places these on A3. The sheet is 420mm wide and the map
+ * window on a road closure drawing takes roughly 360mm of it, so 3000px lands
+ * a little over 200dpi on the plot -- sharp enough that a client reading the
+ * printed sheet cannot tell it came off a screen.
+ */
+const TARGET_EXPORT_PX = 3000;
+
+/**
+ * Most GPUs cap a renderbuffer at 16384px, but drivers in the field are less
+ * generous and a failed allocation loses the whole export. 8192 is the figure
+ * WebGL implementations are safe at, and it is well past what A3 needs.
+ */
+const MAX_EXPORT_PX = 8192;
+
+/** Waits for the map to finish drawing, or gives up so the button never sticks. */
+function settled(map: MLMap, timeoutMs: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      map.off("idle", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    map.once("idle", finish);
+    map.triggerRepaint();
+  });
+}
+
 export async function captureMap(
   map: MLMap,
   label: string,
@@ -50,6 +84,58 @@ export async function captureMap(
   const centre = map.getCenter();
   const zoom = map.getZoom();
 
+  /**
+   * Re-render at print resolution before reading the canvas.
+   *
+   * The export used to be a straight copy of the on-screen drawing buffer, so
+   * on a standard office monitor it came out around 1400px wide. Placed on an
+   * A3 sheet that is about 95dpi, and CAD can only interpolate it from there
+   * -- which is why a drawer reported the base map looked blurry next to the
+   * bureau mapping he had been buying.
+   *
+   * Raising the pixel ratio makes MapLibre rasterise the vector tiles again at
+   * the larger size, so lines and lettering are genuinely drawn sharper rather
+   * than an upscale of screen pixels. Everything in the caption strip below is
+   * already measured in `dpr`, so it scales with it and the composition is
+   * unchanged -- just more pixels in it.
+   */
+  const cssWidth = src.clientWidth || src.width;
+  const cssHeight = src.clientHeight || src.height;
+  const screenRatio = src.width / cssWidth;
+  const wanted = Math.max(screenRatio, TARGET_EXPORT_PX / cssWidth);
+  const ceiling = Math.min(
+    MAX_EXPORT_PX / cssWidth,
+    MAX_EXPORT_PX / Math.max(1, cssHeight)
+  );
+  const exportRatio = Math.max(1, Math.min(wanted, ceiling));
+
+  const raised = exportRatio > screenRatio + 0.01;
+  if (raised) {
+    map.setPixelRatio(exportRatio);
+    // Symbols and sprites are re-rasterised at the new ratio, so wait for the
+    // map to go quiet rather than for a single frame.
+    await settled(map, 8000);
+  }
+
+  try {
+    return await drawExport(map, src, label, attribution, account, centre, zoom);
+  } finally {
+    if (raised) {
+      map.setPixelRatio(screenRatio);
+      map.triggerRepaint();
+    }
+  }
+}
+
+async function drawExport(
+  map: MLMap,
+  src: HTMLCanvasElement,
+  label: string,
+  attribution: string,
+  account: string,
+  centre: { lat: number; lng: number },
+  zoom: number
+): Promise<Blob> {
   // The map canvas is sized in device pixels; keep them, so the export is as
   // sharp as the display allowed rather than being downsampled to CSS pixels.
   const dpr = src.width / src.clientWidth;
@@ -63,23 +149,11 @@ export async function captureMap(
   const ctx = out.getContext("2d");
   if (!ctx) throw new Error("Could not create the export canvas.");
 
-  // MapLibre renders on demand, so ask for a repaint before reading the
+  // MapLibre renders on demand, so make sure it has drawn before reading the
   // drawing buffer — otherwise it can come back empty. The wait is raced
   // against a timeout because a map with nothing left to draw may never fire
-  // another 'render', and a stuck export button is worse than a stale frame.
-  await new Promise<void>((resolve) => {
-    let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      map.off("render", done);
-      resolve();
-    };
-    const timer = setTimeout(done, 1500);
-    map.once("render", done);
-    map.triggerRepaint();
-  });
+  // another event, and a stuck export button is worse than a stale frame.
+  await settled(map, 2000);
 
   ctx.drawImage(src, 0, 0);
 

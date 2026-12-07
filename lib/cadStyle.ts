@@ -138,7 +138,7 @@ const INK_SCALE: Record<InkWeight, { darken: number; widen: number }> = {
  * a day with no way to force it -- which is exactly what happened when the
  * small-scale colour fix landed and the map did not change.
  */
-export const STYLE_VERSION = 2;
+export const STYLE_VERSION = 3;
 
 export type MapTheme = "mono" | "building-fill" | "colour";
 
@@ -212,6 +212,56 @@ function fillFor(
   return original ?? PAPER;
 }
 
+/* -------------------------------------------------------------------------
+ * Small-scale roads.
+ *
+ * OS serve two completely different road datasets depending on zoom, and they
+ * need opposite treatment.
+ *
+ * From about zoom 16 in it is detailed topography: `trn_fts_roadtrackorpath`
+ * as polygons, so you get both kerb lines of every carriageway. Stripping that
+ * back to an outline is exactly right -- it is survey linework.
+ *
+ * Zoomed out it is OS Zoomstack: 172 `Roads` line layers, classified into
+ * motorway / primary / A / B / minor / local / restricted, each drawn as a
+ * casing-and-fill pair whose width ramps with zoom. A motorway casing is
+ * 6.7px at zoom 14 where a local road is 4.7px, and that width ramp *is* the
+ * road hierarchy -- there is no classification attribute to filter on.
+ *
+ * The old rewrite put every one of those 172 layers through the same
+ * `WEIGHTS.Roads` entry and drew them all at 0.85px in one grey. That threw
+ * away the hierarchy and, because casing and fill collapsed onto each other,
+ * turned every road into two grey hairlines indistinguishable from a field
+ * boundary. Zoomed out for a road closure the network simply did not read,
+ * which is what a drawer reported from a Halifax job.
+ *
+ * So these layers keep OS's own geometry -- width ramp, casing/fill pairing,
+ * draw order -- and only the colour is restyled. A white carriageway inside a
+ * grey casing is what a traffic management base map looks like anyway.
+ * ---------------------------------------------------------------------- */
+
+/** The Zoomstack road source-layer, served below roughly zoom 16. */
+const SMALL_SCALE_ROADS = "Roads";
+
+/**
+ * Whether a Zoomstack road layer is the casing or the carriageway fill.
+ *
+ * OS suffix the layer id `/1` for the casing and `/0` for the fill, which
+ * holds for all 154 of the paired layers. The remaining 18 are single-line
+ * layers at the lowest zooms with no suffix, so they fall back to colour:
+ * OS only ever use white for a carriageway fill.
+ */
+function roadRole(layer: Record<string, any>): "casing" | "fill" {
+  const id = String(layer.id ?? "");
+  if (id.endsWith("/0")) return "fill";
+  if (id.endsWith("/1")) return "casing";
+  const colour = String(layer.paint?.["line-color"] ?? "").toUpperCase();
+  return colour === "#FFFFFF" ? "fill" : "casing";
+}
+
+/** Casing ink for the small-scale road network, before the ink setting. */
+const ROAD_CASING = "#9a9a9a";
+
 export function toCadLinework(
   style: AnyStyle,
   ink: InkWeight = "light",
@@ -268,6 +318,22 @@ export function toCadLinework(
       }
 
       case "line":
+        if (src === SMALL_SCALE_ROADS) {
+          // Keep OS's width ramp untouched -- it carries the road hierarchy.
+          const role = roadRole(layer);
+          next.paint["line-color"] =
+            theme === "colour"
+              ? (layer.paint?.["line-color"] ?? PAPER)
+              : role === "fill"
+                ? PAPER
+                : tune(ROAD_CASING);
+          next.paint["line-opacity"] = 1;
+          delete next.paint["line-pattern"];
+          delete next.paint["line-gradient"];
+          layers.push(next);
+          break;
+        }
+
         next.paint["line-color"] = tune(weight?.color ?? DEFAULT_INK);
         next.paint["line-opacity"] = 1;
         next.paint["line-width"] = weight
