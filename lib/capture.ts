@@ -1,4 +1,4 @@
-import type { Map as MLMap } from "maplibre-gl";
+import maplibregl, { type Map as MLMap } from "maplibre-gl";
 import { gridRef } from "./osgb";
 
 /**
@@ -74,6 +74,98 @@ function settled(map: MLMap, timeoutMs: number): Promise<void> {
   });
 }
 
+/**
+ * The zoom at which OS start serving detailed topography.
+ *
+ * OS ship two different datasets through this one tileset and swap between
+ * them here. From zoom 16 in, a tile over Halifax carries 235KB: building
+ * footprints, both kerb lines of every carriageway, pavement edges. At zoom 15
+ * the same tile is 8KB -- generalised Zoomstack lines and little else. The
+ * British National Grid tileset has the identical cliff, between its 1:3125
+ * and 1:6250 levels, so it is a property of the data rather than of a
+ * projection or of our styling.
+ *
+ * That cliff is what a drawer hit on a full road closure. Signs have to be
+ * shown well in advance of the works, so he zoomed out past 1:3125 to fit the
+ * approach in -- and the detail he needed fell off the map.
+ *
+ * It cannot be styled back in, because at that zoom it is not in the tiles.
+ * But it is in the zoom 16 tiles, so the export renders the drawer's chosen
+ * extent *from* zoom 16 onto a proportionally larger canvas instead of from
+ * the zoom he happens to be looking at. Same ground, same framing, full
+ * topographic detail.
+ */
+const DETAIL_ZOOM = 16;
+
+/**
+ * Renders a view offscreen at a chosen zoom and canvas size.
+ *
+ * A detached map is used rather than moving the live one, so the drawer's view
+ * never jumps while an export runs and a failure cannot stranded him somewhere
+ * else on the map. It inherits the live style, so line weight, colour theme
+ * and any hidden layer groups all carry over.
+ */
+async function renderOffscreen(
+  source: MLMap,
+  zoom: number,
+  widthCss: number,
+  heightCss: number,
+  pixelRatio: number
+): Promise<{ canvas: HTMLCanvasElement; map: MLMap; dispose: () => void }> {
+  const holder = document.createElement("div");
+  holder.style.cssText =
+    `position:fixed;left:-20000px;top:0;width:${widthCss}px;height:${heightCss}px;pointer-events:none;`;
+  document.body.appendChild(holder);
+
+  const centre = source.getCenter();
+  const map = new maplibregl.Map({
+    container: holder,
+    style: source.getStyle(),
+    center: [centre.lng, centre.lat],
+    zoom,
+    bearing: source.getBearing(),
+    pitch: source.getPitch(),
+    pixelRatio,
+    interactive: false,
+    attributionControl: false,
+    preserveDrawingBuffer: true,
+    fadeDuration: 0,
+  });
+
+  const dispose = () => {
+    try {
+      map.remove();
+    } catch {
+      /* already gone */
+    }
+    holder.remove();
+  };
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("The map took too long to draw for export.")),
+        30000
+      );
+      map.once("error", (e: unknown) => {
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error("The map failed to draw for export."));
+      });
+      map.once("load", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    // Tiles for the whole extent still have to arrive and label collision has
+    // to settle, so wait for quiet rather than for the first painted frame.
+    await settled(map, 25000);
+    return { canvas: map.getCanvas(), map, dispose };
+  } catch (err) {
+    dispose();
+    throw err;
+  }
+}
+
 export async function captureMap(
   map: MLMap,
   label: string,
@@ -84,62 +176,66 @@ export async function captureMap(
   const centre = map.getCenter();
   const zoom = map.getZoom();
 
-  /**
-   * Re-render at print resolution before reading the canvas.
-   *
-   * The export used to be a straight copy of the on-screen drawing buffer, so
-   * on a standard office monitor it came out around 1400px wide. Placed on an
-   * A3 sheet that is about 95dpi, and CAD can only interpolate it from there
-   * -- which is why a drawer reported the base map looked blurry next to the
-   * bureau mapping he had been buying.
-   *
-   * Raising the pixel ratio makes MapLibre rasterise the vector tiles again at
-   * the larger size, so lines and lettering are genuinely drawn sharper rather
-   * than an upscale of screen pixels. Everything in the caption strip below is
-   * already measured in `dpr`, so it scales with it and the composition is
-   * unchanged -- just more pixels in it.
-   */
   const cssWidth = src.clientWidth || src.width;
   const cssHeight = src.clientHeight || src.height;
-  const screenRatio = src.width / cssWidth;
-  const wanted = Math.max(screenRatio, TARGET_EXPORT_PX / cssWidth);
-  const ceiling = Math.min(
-    MAX_EXPORT_PX / cssWidth,
-    MAX_EXPORT_PX / Math.max(1, cssHeight)
-  );
-  const exportRatio = Math.max(1, Math.min(wanted, ceiling));
 
-  const raised = exportRatio > screenRatio + 0.01;
-  if (raised) {
-    map.setPixelRatio(exportRatio);
-    // Symbols and sprites are re-rasterised at the new ratio, so wait for the
-    // map to go quiet rather than for a single frame.
-    await settled(map, 8000);
-  }
+  /**
+   * Hold the drawer's extent and raise the zoom the tiles are read at.
+   *
+   * Covering the same ground from a deeper zoom costs 2^(gained zoom) pixels
+   * in each direction, so the canvas grows quickly and is capped at what a
+   * modest GPU will allocate. Where the full climb to `DETAIL_ZOOM` will not
+   * fit, it climbs as far as it fits -- a partly sharper export beats a failed
+   * one, and the two are the same below about 1:6000 anyway.
+   */
+  const headroom = Math.log2(MAX_EXPORT_PX / Math.max(cssWidth, cssHeight));
+  const detailZoom = Math.min(DETAIL_ZOOM, zoom + Math.max(0, headroom));
+  const gain = Math.pow(2, Math.max(0, detailZoom - zoom));
 
+  const widthCss = Math.round(cssWidth * gain);
+  const heightCss = Math.round(cssHeight * gain);
+
+  // Spend any pixels left under the cap on resolution, so a view that was
+  // already detailed still comes out at print density rather than screen.
+  const ratioCeiling = MAX_EXPORT_PX / Math.max(widthCss, heightCss);
+  const pixelRatio = Math.max(1, Math.min(TARGET_EXPORT_PX / widthCss, ratioCeiling));
+
+  const offscreen = await renderOffscreen(map, detailZoom, widthCss, heightCss, pixelRatio);
   try {
-    return await drawExport(map, src, label, attribution, account, centre, zoom);
+    // Ground per output pixel, which is what the scale bar and the burned-in
+    // figure are measured against -- taken from the zoom actually rendered.
+    const mpp = metresPerPixel(centre.lat, detailZoom) / pixelRatio;
+    return await drawExport(
+      offscreen.canvas,
+      label,
+      attribution,
+      account,
+      centre,
+      mpp
+    );
   } finally {
-    if (raised) {
-      map.setPixelRatio(screenRatio);
-      map.triggerRepaint();
-    }
+    offscreen.dispose();
   }
 }
 
 async function drawExport(
-  map: MLMap,
   src: HTMLCanvasElement,
   label: string,
   attribution: string,
   account: string,
   centre: { lat: number; lng: number },
-  zoom: number
+  mpp: number
 ): Promise<Blob> {
-  // The map canvas is sized in device pixels; keep them, so the export is as
-  // sharp as the display allowed rather than being downsampled to CSS pixels.
-  const dpr = src.width / src.clientWidth;
-  const mpp = metresPerPixel(centre.lat, zoom) / dpr;
+  /**
+   * Caption furniture is sized against the output, not the screen.
+   *
+   * The strip used to scale with the display's device-pixel ratio, which was
+   * fine when the export was a copy of the on-screen canvas. Now that it is
+   * rendered offscreen and can be several times larger, that figure would
+   * leave the scale bar and lettering tiny on a big plot, so it is derived
+   * from the exported width against the width a screen would have given.
+   */
+  const dpr = Math.max(1, src.width / 1400);
 
   const STRIP = Math.round(64 * dpr);
   const out = document.createElement("canvas");
@@ -148,12 +244,6 @@ async function drawExport(
 
   const ctx = out.getContext("2d");
   if (!ctx) throw new Error("Could not create the export canvas.");
-
-  // MapLibre renders on demand, so make sure it has drawn before reading the
-  // drawing buffer — otherwise it can come back empty. The wait is raced
-  // against a timeout because a map with nothing left to draw may never fire
-  // another event, and a stuck export button is worse than a stale frame.
-  await settled(map, 2000);
 
   ctx.drawImage(src, 0, 0);
 
