@@ -580,9 +580,11 @@ export default function MapView({
         setDetailFailed(false);
 
         // Count the hold down out loud, so it is obvious the map isn't
-        // finished rather than merely slow.
-        setDetailLeft(SETTLE_SECONDS);
+        // finished rather than merely slow. Each new extent gets its own
+        // count, so this runs every time the view moves, not just the first
+        // time screenshot mode is opened.
         clearInterval(tick);
+        setDetailLeft(SETTLE_SECONDS);
         tick = setInterval(() => {
           setDetailLeft((n) => (n === null ? null : Math.max(0, n - 1)));
         }, 1000);
@@ -797,9 +799,14 @@ export default function MapView({
 
         {clean && detailBusy && (
           <div className="detail-busy">
-            {detailLeft && detailLeft > 0
-              ? `Full detail in ${detailLeft}s — do not screenshot yet`
-              : "Finishing — do not screenshot yet"}
+            {detailLeft !== null && detailLeft > 0
+              ? `${detailLeft}`
+              : "Finishing"}
+            <span>
+              {detailLeft !== null && detailLeft > 0
+                ? "Loading full detail. Do not screenshot yet."
+                : "Do not screenshot yet."}
+            </span>
           </div>
         )}
 
