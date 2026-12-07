@@ -11,7 +11,14 @@ import {
   STYLE_VERSION,
   type LayerGroupId,
 } from "@/lib/cadStyle";
-import { captureFilename, captureMap, metresPerPixel, zoomForScale } from "@/lib/capture";
+import {
+  captureFilename,
+  captureMap,
+  metresPerPixel,
+  needsDetailRender,
+  renderDetailView,
+  zoomForScale,
+} from "@/lib/capture";
 
 /* ------------------------------------------------------------------------
  * Layer visibility and the National Grid graticule.
@@ -185,6 +192,19 @@ export default function MapView({
   const [capturing, setCapturing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [clean, setClean] = useState(false);
+
+  /**
+   * The detailed still shown over the map in screenshot mode.
+   *
+   * Screenshot mode is how drawings actually get made here -- frame the site,
+   * hide the interface, screenshot -- so it has to carry the same detail the
+   * PNG export does. OS stop serving topography below zoom 16, so zoomed out
+   * the live map has nothing but generalised lines in it; this is the same
+   * extent redrawn from the zoom 16 tiles and laid over the top.
+   */
+  const [detail, setDetail] = useState<string | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [detailFailed, setDetailFailed] = useState(false);
   const [ink, setInk] = useState<"light" | "medium" | "dark">("medium");
   const [theme, setTheme] = useState<"mono" | "building-fill" | "colour">("mono");
 
@@ -499,6 +519,80 @@ export default function MapView({
     }
   }
 
+  /**
+   * Redraw the detailed still whenever screenshot mode is on and the view
+   * settles. Panning and zooming stay on the live map, which is responsive;
+   * the still is replaced once movement stops, so framing never fights a
+   * render that takes a few seconds.
+   */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !clean) {
+      setDetail((url) => {
+        if (url) URL.revokeObjectURL(url);
+        return null;
+      });
+      setDetailBusy(false);
+      setDetailFailed(false);
+      return;
+    }
+
+    let dropped = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const build = () => {
+      clearTimeout(timer);
+      // Let the view settle before spending a render on it.
+      timer = setTimeout(async () => {
+        if (dropped) return;
+        if (!needsDetailRender(map)) {
+          setDetail((url) => {
+            if (url) URL.revokeObjectURL(url);
+            return null;
+          });
+          setDetailBusy(false);
+          setDetailFailed(false);
+          return;
+        }
+        setDetailBusy(true);
+        setDetailFailed(false);
+        try {
+          const next = await renderDetailView(map);
+          if (dropped) {
+            URL.revokeObjectURL(next.url);
+            return;
+          }
+          setDetail((url) => {
+            if (url) URL.revokeObjectURL(url);
+            return next.url;
+          });
+        } catch {
+          if (!dropped) setDetailFailed(true);
+        } finally {
+          if (!dropped) setDetailBusy(false);
+        }
+      }, 250);
+    };
+
+    const onMove = () => {
+      // The still is for the old extent now, so drop it rather than leave a
+      // picture of somewhere else sitting under the crosshairs.
+      setDetail((url) => {
+        if (url) URL.revokeObjectURL(url);
+        return null;
+      });
+      build();
+    };
+
+    build();
+    map.on("moveend", onMove);
+    return () => {
+      dropped = true;
+      clearTimeout(timer);
+      map.off("moveend", onMove);
+    };
+  }, [clean]);
+
   // Escape leaves screenshot mode — there's almost no UI left to click.
   useEffect(() => {
     if (!clean) return;
@@ -639,6 +733,23 @@ export default function MapView({
 
       <div className="map-area">
         <div id="map" ref={containerRef} />
+
+        {clean && detail && (
+          /* Covers the live map exactly: same centre, same extent, drawn from
+             the zoom OS actually serve topography at. */
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="detail-still" src={detail} alt="" draggable={false} />
+        )}
+
+        {clean && detailBusy && (
+          <div className="detail-busy">Drawing full detail…</div>
+        )}
+
+        {clean && detailFailed && (
+          <div className="detail-busy detail-busy--failed">
+            Could not draw the full-detail view — the map below is generalised.
+          </div>
+        )}
 
         <div className="side-panel">
           {/*

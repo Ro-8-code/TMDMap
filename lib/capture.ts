@@ -166,6 +166,82 @@ async function renderOffscreen(
   }
 }
 
+/**
+ * How big a canvas is needed to hold the current extent at the detailed zoom.
+ *
+ * Covering the same ground from a deeper zoom costs 2^(gained zoom) pixels in
+ * each direction, so the canvas grows quickly and is capped at what a modest
+ * GPU will allocate. Where the full climb to `DETAIL_ZOOM` will not fit, it
+ * climbs as far as it fits -- partly sharper beats a failed render, and the
+ * two are the same below about 1:6000 anyway.
+ */
+function detailPlan(map: MLMap) {
+  const src = map.getCanvas();
+  const cssWidth = src.clientWidth || src.width;
+  const cssHeight = src.clientHeight || src.height;
+  const zoom = map.getZoom();
+  const headroom = Math.log2(MAX_EXPORT_PX / Math.max(cssWidth, cssHeight));
+  const detailZoom = Math.min(DETAIL_ZOOM, zoom + Math.max(0, headroom));
+  const gain = Math.pow(2, Math.max(0, detailZoom - zoom));
+  return {
+    zoom,
+    cssWidth,
+    cssHeight,
+    detailZoom,
+    gain,
+    widthCss: Math.round(cssWidth * gain),
+    heightCss: Math.round(cssHeight * gain),
+  };
+}
+
+/** Whether the view is zoomed out past the point where OS drop the detail. */
+export function needsDetailRender(map: MLMap): boolean {
+  return map.getZoom() < DETAIL_ZOOM - 0.01;
+}
+
+/**
+ * Draws the current extent at the detailed zoom for display on screen.
+ *
+ * Screenshot mode is how this drawer produces every drawing -- he frames the
+ * site, hides the interface and screenshots it -- so the screen has to carry
+ * the same detail the export does, or zooming out to fit the advance signs in
+ * still gives him an unusable drawing. The image returned covers exactly the
+ * extent the live map is showing, so it can be laid straight over it.
+ *
+ * Resolution is aimed at the display rather than at a plot: enough to look
+ * sharp at the size it is shown, and no more, because this runs while someone
+ * is waiting rather than on a deliberate export.
+ */
+export async function renderDetailView(
+  map: MLMap
+): Promise<{ url: string; width: number; height: number }> {
+  const plan = detailPlan(map);
+  const screenRatio = map.getCanvas().width / plan.cssWidth;
+  const wanted = (plan.cssWidth * screenRatio) / plan.widthCss;
+  const pixelRatio = Math.max(
+    1,
+    Math.min(wanted, MAX_EXPORT_PX / Math.max(plan.widthCss, plan.heightCss))
+  );
+
+  const offscreen = await renderOffscreen(
+    map,
+    plan.detailZoom,
+    plan.widthCss,
+    plan.heightCss,
+    pixelRatio
+  );
+  try {
+    const canvas = offscreen.canvas;
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/png")
+    );
+    if (!blob) throw new Error("Could not draw the detailed view.");
+    return { url: URL.createObjectURL(blob), width: canvas.width, height: canvas.height };
+  } finally {
+    offscreen.dispose();
+  }
+}
+
 export async function captureMap(
   map: MLMap,
   label: string,
@@ -176,24 +252,7 @@ export async function captureMap(
   const centre = map.getCenter();
   const zoom = map.getZoom();
 
-  const cssWidth = src.clientWidth || src.width;
-  const cssHeight = src.clientHeight || src.height;
-
-  /**
-   * Hold the drawer's extent and raise the zoom the tiles are read at.
-   *
-   * Covering the same ground from a deeper zoom costs 2^(gained zoom) pixels
-   * in each direction, so the canvas grows quickly and is capped at what a
-   * modest GPU will allocate. Where the full climb to `DETAIL_ZOOM` will not
-   * fit, it climbs as far as it fits -- a partly sharper export beats a failed
-   * one, and the two are the same below about 1:6000 anyway.
-   */
-  const headroom = Math.log2(MAX_EXPORT_PX / Math.max(cssWidth, cssHeight));
-  const detailZoom = Math.min(DETAIL_ZOOM, zoom + Math.max(0, headroom));
-  const gain = Math.pow(2, Math.max(0, detailZoom - zoom));
-
-  const widthCss = Math.round(cssWidth * gain);
-  const heightCss = Math.round(cssHeight * gain);
+  const { cssWidth, detailZoom, widthCss, heightCss } = detailPlan(map);
 
   // Spend any pixels left under the cap on resolution, so a view that was
   // already detailed still comes out at print density rather than screen.
