@@ -742,12 +742,12 @@ export default function MapView({
         )}
 
         {clean && detailBusy && (
-          <div className="detail-busy">Drawing full detail…</div>
+          <div className="detail-busy">Wait for full detail to load</div>
         )}
 
         {clean && detailFailed && (
           <div className="detail-busy detail-busy--failed">
-            Could not draw the full-detail view — the map below is generalised.
+            Full detail could not load. Move the map to try again.
           </div>
         )}
 
